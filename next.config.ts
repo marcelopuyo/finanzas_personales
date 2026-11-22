@@ -46,6 +46,10 @@ const nextConfig: NextConfig = {
   // Paquetes nativos de servidor que no deben empaquetarse en el bundle
   serverExternalPackages: ["pg", "typeorm", "nodemailer"],
   experimental: {
+    // Marca de la actualización de seguridad (2026-11-21, 16.4.3 → 16.4.6):
+    // la pide `next upgrade --agent=security` para registrar que la app ya usa
+    // la versión con los parches publicados.
+    agentUpgrade: "security",
     // ⚠️ CRÍTICO para TypeORM en producción: Turbopack minifica los nombres de
     // clase y MUCHAS entidades quedan con el mismo nombre (ej. "i"), rompiendo
     // el `targetName` que TypeORM usa para ordenar dependencias al guardar
