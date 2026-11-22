@@ -25,6 +25,14 @@ export class Movimiento {
   @Column({ type: "numeric", precision: 10, scale: 2 })
   montoCuentaMonedaOrigen: number;
 
+  /** Monto en la moneda del PRÉSTAMO (solo "Cobro Prestamo"/"Pago Prestamo").
+   * La cuenta elegida puede estar en otra moneda: `montoCuentaMonedaOrigen`
+   * queda en la moneda de la cuenta y éste en la del préstamo (lo que baja
+   * `prestamo.saldo`). NULL en el resto de los movimientos y en las filas
+   * anteriores a la migración `AddMontoPrestamoMovimiento`. */
+  @Column({ type: "numeric", precision: 10, scale: 2, nullable: true })
+  montoPrestamoMonedaOrigen?: number | null;
+
   @Column({
     default: false,
   })

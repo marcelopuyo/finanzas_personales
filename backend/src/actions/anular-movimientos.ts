@@ -176,11 +176,15 @@ export async function anularMovimiento(movimientoId: string) {
         await prestamoRepo.save(prestamo);
       } else {
         // ---- Pago Préstamo ----
+        // La CUENTA se revierte con el monto de SU moneda; el PRÉSTAMO con el
+        // de la moneda del préstamo (pueden diferir). Las filas legacy (sin
+        // `montoPrestamoMonedaOrigen`) guardaban el mismo número en las dos.
         cuenta.saldo =
           prestamo.sentido === "otorgado"
             ? cuenta.saldo - mov.montoCuentaMonedaOrigen
             : cuenta.saldo + mov.montoCuentaMonedaOrigen;
-        prestamo.saldo += mov.montoCuentaMonedaOrigen;
+        prestamo.saldo +=
+          mov.montoPrestamoMonedaOrigen ?? mov.montoCuentaMonedaOrigen;
         await prestamoRepo.save(prestamo);
       }
     } else if (conceptoNombre === "Cobro Sueldo") {

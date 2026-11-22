@@ -36,6 +36,18 @@ export const ajusteCuentaSchema = movimiento1Schema.extend({
     .optional(),
 });
 
+/**
+ * Pago/Cobro de PRÉSTAMO: hay **dos monedas** en juego.
+ * - `monto` está en la moneda del **préstamo** (la de la cuenta del préstamo):
+ *   es lo que baja `prestamo.saldo`.
+ * - `montoCuenta` está en la moneda de la **cuenta elegida**: es lo que
+ *   entra/sale de la cuenta. Si no viene, se convierte `monto` a esa moneda.
+ */
+export const pagoPrestamoSchema = movimiento1Schema.extend({
+  idPrestamo: z.string().min(1),
+  montoCuenta: z.number().optional(),
+});
+
 // Movimiento tipo 2 — Transferencia
 export const movimiento2Schema = z.object({
   fecha: dateString,

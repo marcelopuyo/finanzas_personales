@@ -25,7 +25,7 @@ import {
   modalidadAdmiteJornadas,
   modalidadAdmiteTareas,
 } from "../lib/jornadas";
-import { montoEnMonedaPredeterminada } from "../lib/cotizaciones";
+import { convertir, montoEnMonedaPredeterminada } from "../lib/cotizaciones";
 import { motivoAjusteFinal } from "../../../lib/motivos-ajuste";
 import { motivoTransferenciaFinal } from "../../../lib/motivos-transferencia";
 import {
@@ -37,6 +37,7 @@ import {
   movimiento1Schema,
   movimiento2Schema,
   movimiento3Schema,
+  pagoPrestamoSchema,
   tareaStepperSchema,
 } from "../validation/movimientos";
 
@@ -264,19 +265,57 @@ export async function cobrarTrabajo(input: z.infer<typeof cobrarTrabajoSchema>) 
 // ============================================================
 // 2) PAGO PRÉSTAMO
 // ============================================================
-export async function pagarPrestamo(input: z.infer<typeof movimiento1Schema>) {
+/**
+ * Cobra (sentido `otorgado` ⇒ "Cobro Prestamo") o paga (sentido `obtenido` ⇒
+ * "Pago Prestamo") un préstamo. Intervienen **dos monedas**:
+ * - `monto` está en la moneda del **préstamo** (la de su cuenta): es lo que baja
+ *   `prestamo.saldo`.
+ * - `montoCuenta` está en la moneda de la **cuenta elegida**: es lo que
+ *   entra/sale del saldo de la cuenta. Cuando la cuenta está en otra moneda, el
+ *   wizard lo autocomputa con la cotización del día (y el usuario puede editarlo,
+ *   igual que en Transferencia). Si no viene, se convierte `monto` acá.
+ */
+export async function pagarPrestamo(
+  input: z.infer<typeof pagoPrestamoSchema>
+) {
   const userId = await requireUserId();
-  const data = movimiento1Schema.parse(input);
-  if (!data.idPrestamo) throw new Error("idPrestamo es requerido");
+  const data = pagoPrestamoSchema.parse(input);
+  const fecha = new Date(data.fecha);
+
+  // Monedas: la cuenta elegida define la moneda de `montoCuenta`; la cuenta del
+  // préstamo, la de `monto`. Se leen ANTES de la transacción para que la
+  // conversión (que puede consultar la API de cotizaciones) quede fuera de ella.
+  const ds = await getDb();
+  const cuentaDestino = await ds.getRepository(Cuenta).findOne({
+    where: { id: data.idCuenta, usuario: { id: userId } },
+    relations: { moneda: true },
+  });
+  if (!cuentaDestino) throw new Error(`Cuenta con id ${data.idCuenta} no encontrada`);
+
+  const prestamoMoneda = await ds.getRepository(Prestamo).findOne({
+    where: { id: data.idPrestamo, usuario: { id: userId } },
+    relations: { cuenta: { moneda: true } },
+  });
+  if (!prestamoMoneda) {
+    throw new Error(`Préstamo con id ${data.idPrestamo} no encontrado`);
+  }
+
+  const montoCuenta =
+    data.montoCuenta ??
+    (await convertir(
+      data.monto,
+      prestamoMoneda.cuenta?.moneda,
+      cuentaDestino.moneda,
+      fecha
+    ));
 
   // Conversión a la moneda predeterminada del usuario (fuera del tx).
   const montoPredeterminada = await montoEnMonedaPredeterminada(
     data.idCuenta,
-    data.monto,
-    new Date(data.fecha)
+    montoCuenta,
+    fecha
   );
 
-  const ds = await getDb();
   await ds.transaction(async (manager) => {
     const cuentaRepo = manager.getRepository(Cuenta);
     const conceptoRepo = manager.getRepository(Concepto);
@@ -300,14 +339,14 @@ export async function pagarPrestamo(input: z.infer<typeof movimiento1Schema>) {
     });
     if (!cuenta) throw new Error(`Cuenta con id ${data.idCuenta} no encontrada`);
 
-    // Actualizar saldo de la cuenta
+    // La cuenta se mueve con el monto de SU moneda...
     cuenta.saldo =
       prestamo.sentido === "otorgado"
-        ? cuenta.saldo + data.monto
-        : cuenta.saldo - data.monto;
+        ? cuenta.saldo + montoCuenta
+        : cuenta.saldo - montoCuenta;
     await cuentaRepo.save(cuenta);
 
-    // Actualizar saldo del préstamo
+    // ...y el préstamo con el monto de la SUYA.
     prestamo.saldo -= data.monto;
     await prestamoRepo.save(prestamo);
 
@@ -315,7 +354,8 @@ export async function pagarPrestamo(input: z.infer<typeof movimiento1Schema>) {
       movRepo.create({
         fecha: data.fecha,
         monto: montoPredeterminada,
-        montoCuentaMonedaOrigen: data.monto,
+        montoCuentaMonedaOrigen: montoCuenta,
+        montoPrestamoMonedaOrigen: data.monto,
         cuenta,
         prestamo,
         concepto,

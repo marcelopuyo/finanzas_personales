@@ -126,19 +126,31 @@ export function Confirmacion() {
       }
     );
   } else if (concepto === "PagoPrestamo") {
+    // `montoOrigen` está en la moneda del PRÉSTAMO (la deuda); si la cuenta
+    // elegida está en otra moneda, `montoDestino` es lo que entra/sale de ella.
+    const isoPrestamo = prestamo?.monedaISO ?? cuentaISO(data.cuentaOrigen);
+    const isoCuenta = cuentaISO(data.cuentaOrigen);
     filas.push(
       { label: "Fecha", value: formatFecha(data.fecha) },
       { label: "Cuenta", value: cuentaNombre(data.cuentaOrigen) },
       {
         label: "Monto a pagar",
-        value: numberToCurrency(data.montoOrigen, cuentaISO(data.cuentaOrigen)),
+        value: numberToCurrency(data.montoOrigen, isoPrestamo),
       },
+      ...(isoPrestamo !== isoCuenta && data.montoDestino > 0
+        ? [
+            {
+              label: "En la cuenta",
+              value: numberToCurrency(data.montoDestino, isoCuenta),
+            },
+          ]
+        : []),
       {
         label: "Préstamo",
         value: prestamo
           ? `${prestamo.detalle ?? "Préstamo"} — ${prestamo.personaContraparte?.nombre ?? "—"} (${fraseContraparte(prestamo.sentido)}) · Saldo ${numberToCurrency(
               prestamo.saldo,
-              prestamo.monedaISO ?? cuentaISO(data.cuentaOrigen)
+              prestamo.monedaISO ?? isoCuenta
             )}`
           : "—",
       }
@@ -268,14 +280,24 @@ export function Confirmacion() {
             idsTareas: data.idsTareas,
           });
           break;
-        case "PagoPrestamo":
+        case "PagoPrestamo": {
+          // Dos monedas: `monto` va en la del préstamo y `montoCuenta` en la de
+          // la cuenta elegida. Si coinciden, se manda un solo monto.
+          const monedasDistintas =
+            (prestamo?.monedaISO ?? cuentaISO(data.cuentaOrigen)) !==
+            cuentaISO(data.cuentaOrigen);
           await pagarPrestamo({
             fecha: data.fecha,
             monto: data.montoOrigen,
+            montoCuenta:
+              monedasDistintas && data.montoDestino > 0
+                ? data.montoDestino
+                : undefined,
             idCuenta: data.cuentaOrigen,
             idPrestamo: data.idPrestamo,
           });
           break;
+        }
         case "AjusteCuenta":
           await ajustarCuenta({
             fecha: data.fecha,
@@ -417,12 +439,21 @@ export function Confirmacion() {
           )}`,
         };
       case "PagoGasto":
-      case "PagoPrestamo":
         return {
           etiqueta: "Monto a pagar",
           iso,
           valor: numberToCurrency(data.montoOrigen, iso),
         };
+      case "PagoPrestamo": {
+        // El monto protagonista es el del PRÉSTAMO (su moneda), no el de la
+        // cuenta: pueden diferir.
+        const isoPrestamo = prestamo?.monedaISO ?? iso;
+        return {
+          etiqueta: "Monto a pagar",
+          iso: isoPrestamo,
+          valor: numberToCurrency(data.montoOrigen, isoPrestamo),
+        };
+      }
       case "CobrarTrabajo":
         return {
           etiqueta: "Cobrado",
