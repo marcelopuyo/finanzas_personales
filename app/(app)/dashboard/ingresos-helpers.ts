@@ -39,10 +39,18 @@ export function ingresosDelMesActual(
  * Evolución de ingresos por mes: una entrada por mes con datos, ordenada
  * cronológicamente y con **la misma etiqueta que Gastos** (`sep-2026`), porque
  * `getEvolucionResultados` resta las dos series por etiqueta.
+ *
+ * 📈 Con `hastaDiaISO` (día de corte, normalmente hoy) agrega `acumulado`: los
+ * ingresos de **cada mes desde el día 1 hasta ese día** (ej.: si hoy es 6, todos
+ * los meses suman del 1 al 6). Así el gráfico compara el ritmo de todos los meses
+ * hasta la fecha. Sin la fecha, `acumulado` repite el total del mes.
  */
 export function evolucionIngresosPorMes(
-  fuente: FuenteIngresos
-): { name: string; value: number }[] {
+  fuente: FuenteIngresos,
+  hastaDiaISO?: string
+): { name: string; value: number; acumulado: number }[] {
+  const diaCorte = hastaDiaISO ? hastaDiaISO.slice(8, 10) : null;
+
   return [...aportesPorMes(fuente).entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([ym, value]) => {
@@ -51,6 +59,9 @@ export function evolucionIngresosPorMes(
         "es-ES",
         { month: "short", timeZone: "UTC" }
       );
-      return { name: `${label}-${y}`, value };
+      const acumulado = diaCorte
+        ? aportesEnRango(fuente, `${ym}-01`, `${ym}-${diaCorte}`).total
+        : value;
+      return { name: `${label}-${y}`, value, acumulado };
     });
 }

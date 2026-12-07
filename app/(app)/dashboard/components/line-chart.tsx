@@ -42,7 +42,7 @@ export interface SerieSecundaria {
   strokeWidth?: number;
   /**
    * Se pinta **encima** de la serie principal. Por defecto va debajo, con menos
-   * jerarquía; la línea acumulada de Resultados necesita quedar visible sobre el
+   * jerarquía; la línea acumulada de Ingresos necesita quedar visible sobre el
    * sombreado.
    */
   encima?: boolean;
@@ -103,7 +103,7 @@ interface EvolutionChartProps {
    */
   etiquetaPrincipal?: string;
   /**
-   * **Oculta la leyenda** de las series secundarias (2026-12-06, Resultados):
+   * **Oculta la leyenda** de las series secundarias (2026-12-07, Ingresos):
    * el usuario la quiere sin leyenda, sólo con el tooltip.
    */
   sinLeyenda?: boolean;

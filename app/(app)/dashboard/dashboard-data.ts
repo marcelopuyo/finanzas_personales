@@ -17,12 +17,11 @@ import {
 import {
   aFuenteIngresos,
   tieneCobroReal,
-  ymd,
 } from "@/backend/src/lib/ingresos-trabajo";
 import type { GastoOut } from "@/backend/src/queries/gastos";
 import { getAllGastos } from "@/backend/src/queries/gastos";
 import { getSessionUser } from "@/backend/src/lib/auth";
-import { claveMesDesdeEtiqueta, ymDesdeEtiqueta } from "@/lib/mes-etiqueta";
+import { claveMesDesdeEtiqueta } from "@/lib/mes-etiqueta";
 import { numberToCurrency } from "@/lib/utils";
 
 export interface DashboardData {
@@ -108,14 +107,6 @@ export interface DashboardData {
     value: number;
     ingresos: number;
     gastos: number;
-    /**
-     * **Resultado acumulado del mes desde el día 1 hasta el día actual**
-     * (opción elegida por el usuario, 2026-12-06): cada mes se corta en el mismo
-     * día que hoy ⇒ la línea punteada compara el ritmo de todos los meses.
-     * Se calcula con el **mismo criterio** que `value` (ingresos devengados −
-     * gastos por fecha de pago).
-     */
-    acumulado: number;
   }[];
 }
 
@@ -363,39 +354,14 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   // 🔻 Los gastos se **invierten** acá (el backend los da como magnitud positiva):
   // la línea se dibuja **debajo del eje** y el gráfico queda espejado. El neto
   // (`value`) no cambia: el backend ya lo calcula como ingresos − gastos.
-  //
-  // 📈 **Acumulado hasta el día actual** (2026-12-06): cada mes se corta en el
-  // MISMO día que hoy (ej.: si hoy es 6, todos los meses suman del 1 al 6) para
-  // comparar el ritmo mes a mes. Usa las mismas fuentes que el resultado mensual
-  // (`fuenteIngresos` + gastos por `fechaPago`) ⇒ no puede desalinearse.
-  const diaCorte = String(hoy.getDate()).padStart(2, "0");
-  const gastosEnRango = (desde: string, hasta: string) =>
-    gastosTodos.reduce((acc, g) => {
-      if (!g.fechaPago) return acc;
-      const fecha = ymd(g.fechaPago);
-      return fecha >= desde && fecha <= hasta ? acc + g.monto : acc;
-    }, 0);
-
   const evolucionResultados = [...evolResultados]
     .sort((a, b) => claveMesDesdeEtiqueta(a.id) - claveMesDesdeEtiqueta(b.id))
-    .map((e) => {
-      const ym = ymDesdeEtiqueta(e.id);
-      const desde = ym ? `${ym}-01` : null;
-      const hasta = ym ? `${ym}-${diaCorte}` : null;
-      const acumulado =
-        desde && hasta
-          ? ingresosEnRango(fuenteIngresos, desde, hasta).total -
-            gastosEnRango(desde, hasta)
-          : e.valor || 0;
-
-      return {
-        name: e.id,
-        value: e.valor || 0,
-        ingresos: e.ingresos || 0,
-        gastos: -(e.gastos || 0),
-        acumulado,
-      };
-    });
+    .map((e) => ({
+      name: e.id,
+      value: e.valor || 0,
+      ingresos: e.ingresos || 0,
+      gastos: -(e.gastos || 0),
+    }));
 
   return {
     balance,

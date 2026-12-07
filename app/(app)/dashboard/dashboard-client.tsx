@@ -424,10 +424,15 @@ export function DashboardClient({
     [ingresosMesAnterior]
   );
 
+  // Día de corte del acumulado: el "hoy" LOCAL después de montar (mismo patrón
+  // que los badges); en SSR/hidratación, el del servidor para no desajustar.
+  const hoyIngresos = montado ? todayLocalISODate() : data.hoyServidor;
+
   // Histórico por mes con el MISMO criterio (P1.d) de los trabajos filtrados.
+  // La segunda serie acumula cada mes desde el día 1 hasta hoy (2026-12-07).
   const filteredIngresosEvolucion = useMemo(
-    () => evolucionIngresosPorMes(fuentePorTrabajo),
-    [fuentePorTrabajo]
+    () => evolucionIngresosPorMes(fuentePorTrabajo, hoyIngresos),
+    [fuentePorTrabajo, hoyIngresos]
   );
 
   const openIngFilters = () => {
@@ -744,6 +749,23 @@ export function DashboardClient({
           encabezado={ingresosPanelTabs}
           tooltipPersistenteEnTap
           data={filteredIngresosEvolucion}
+          // 📈 Segunda línea (2026-12-07): ingresos acumulados de cada mes desde
+          // el día 1 hasta hoy (ej.: todos los meses cortados al día 6). Amarilla,
+          // punteada, sin sombreado y pintada encima del área.
+          seriesSecundarias={[
+            {
+              key: "acumulado",
+              label: `Acumulado hasta el día ${Number(hoyIngresos.slice(8, 10))}`,
+              color: "var(--warning)",
+              dash: "6 4",
+              strokeWidth: 1.2,
+              opacity: 1,
+              encima: true,
+            },
+          ]}
+          etiquetaPrincipal="Ingresos"
+          // Sin leyenda: el tooltip identifica cada serie.
+          sinLeyenda
           // 📟 Verde, igual que el histórico de Gastos y que las tarjetas.
           color="var(--success)"
           area
@@ -786,23 +808,6 @@ export function DashboardClient({
       <EvolutionChart
         encabezado={resultadosPanelHeader}
         data={data.evolucionResultados}
-        // 📈 Segunda línea (2026-12-06): resultado acumulado de cada mes desde el
-        // día 1 hasta el día actual (ej.: todos los meses cortados al día 6).
-        // Amarilla, punteada y sin sombreado; se pinta encima del área.
-        seriesSecundarias={[
-          {
-            key: "acumulado",
-            label: `Acumulado hasta el día ${Number(data.hoyServidor.slice(8, 10))}`,
-            color: "var(--warning)",
-            dash: "6 4",
-            strokeWidth: 2,
-            opacity: 1,
-            encima: true,
-          },
-        ]}
-        etiquetaPrincipal="Resultado"
-        // Sin leyenda (pedido del usuario): el tooltip identifica cada serie.
-        sinLeyenda
         // 📟 Verde: es **la misma serie** que el gráfico de la tarjeta de Balance
         // en Inicio ⇒ mismo color (pedido del usuario, 2026-10-03).
         color="var(--success)"
