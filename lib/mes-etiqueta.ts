@@ -43,6 +43,21 @@ export function claveMesDesdeEtiqueta(etiqueta: string): number {
 }
 
 /**
+ * Clave `"YYYY-MM"` (ordenable) a partir de la etiqueta `"mes-aaaa"`
+ * (`"sep-2026"` → `"2026-09"`). `null` si la etiqueta no tiene el formato.
+ *
+ * La necesita el **acumulado hasta el día** de Resultados para construir los
+ * rangos de fecha (`"2026-09-01"` … `"2026-09-06"`).
+ */
+export function ymDesdeEtiqueta(etiqueta: string): string | null {
+  const [mes = "", anio = ""] = etiqueta.split("-");
+  const n = MESES[mes.slice(0, 3).toLowerCase()];
+  const y = Number(anio);
+  if (!n || !Number.isFinite(y)) return null;
+  return `${y}-${String(n).padStart(2, "0")}`;
+}
+
+/**
  * **Abrevia el año a 2 dígitos** en una etiqueta `"mes-aaaa"` (`"sep-2026"` →
  * `"sep-26"`): la usan los **rótulos del eje X** de los gráficos, donde el año
  * completo se come el ancho de los meses (2026-10-10).

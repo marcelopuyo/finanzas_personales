@@ -34,6 +34,18 @@ export interface SerieSecundaria {
   label: string;
   /** Color del trazo (default `var(--muted-foreground)`). */
   color?: string;
+  /** Trazo punteado, p. ej. `"6 4"` (default continuo). */
+  dash?: string;
+  /** Opacidad del trazo (default `0.55` para las comparaciones). */
+  opacity?: number;
+  /** Grosor del trazo (default `1.2`). */
+  strokeWidth?: number;
+  /**
+   * Se pinta **encima** de la serie principal. Por defecto va debajo, con menos
+   * jerarquía; la línea acumulada de Resultados necesita quedar visible sobre el
+   * sombreado.
+   */
+  encima?: boolean;
 }
 
 interface EvolutionChartProps {
@@ -76,13 +88,13 @@ interface EvolutionChartProps {
    */
   sinScrollLateral?: boolean;
   /**
-   * **Series secundarias** (2026-10-09, panel Resultados): se dibujan con **menos
-   * jerarquía** que la principal — trazo fino y semitransparente, **sin relleno** y
-   * **sin puntos** — para compararlas contra ella sin competir; además van
-   * **debajo** (la principal se pinta última y queda arriba). Si el dato de la
-   * serie viene **en negativo** (gastos), la línea se dibuja **bajo el eje**.
-   * Con al menos una se pinta la **leyenda** y el tooltip pasa a listar **una fila
-   * por serie**.
+   * **Series secundarias** (2026-10-09, panel Resultados): por defecto se dibujan
+   * con **menos jerarquía** que la principal — trazo fino y semitransparente,
+   * **sin relleno** y **sin puntos** — y **debajo** de ella. Cada serie puede
+   * cambiar grosor, opacidad, punteado (`dash`) y pintarse `encima`. Si el dato
+   * viene **en negativo** (gastos), la línea se dibuja **bajo el eje**.
+   * Con al menos una, el tooltip pasa a listar **una fila por serie** (la leyenda
+   * se puede ocultar con `sinLeyenda`).
    */
   seriesSecundarias?: SerieSecundaria[];
   /**
@@ -90,6 +102,11 @@ interface EvolutionChartProps {
    * `"Total"`). Sólo se usa cuando hay `seriesSecundarias`.
    */
   etiquetaPrincipal?: string;
+  /**
+   * **Oculta la leyenda** de las series secundarias (2026-12-06, Resultados):
+   * el usuario la quiere sin leyenda, sólo con el tooltip.
+   */
+  sinLeyenda?: boolean;
   /**
    * **Scroll horizontal a partir de N puntos** (2026-10-09): con **más puntos que
    * este umbral** el gráfico deja de comprimirse — se dibuja a `n × 56 px` dentro
@@ -380,6 +397,7 @@ export function EvolutionChart({
   sinScrollLateral = false,
   seriesSecundarias,
   etiquetaPrincipal = "Total",
+  sinLeyenda = false,
   scrollDesde,
   anchoEjeY = ANCHO_EJE_Y,
   tamanoEjeY = 12,
@@ -517,28 +535,10 @@ export function EvolutionChart({
       {!valoresPorMes && (
         <Tooltip content={<ChartTooltip currency={currency} series={series} />} />
       )}
-      {/* Secundarias PRIMERO: en recharts el orden de los hijos es el orden de
-          pintado ⇒ la principal (área o línea) queda por encima. Trazo fino y
-          sin relleno: la jerarquía la marca el trazo, no el sombreado. */}
-      {seriesSecundarias?.map((s) => (
-        <Line
-          key={s.key}
-          type="monotone"
-          dataKey={s.key}
-          name={s.label}
-          stroke={colorSecundaria(s)}
-          strokeWidth={GROSOR_SECUNDARIA}
-          strokeOpacity={OPACIDAD_SECUNDARIA}
-          dot={false}
-          isAnimationActive={false}
-          activeDot={{
-            r: 2.5,
-            fill: colorSecundaria(s),
-            stroke: "none",
-            fillOpacity: 0.8,
-          }}
-        />
-      ))}
+      {/* Secundarias que van DEBAJO: en recharts el orden de los hijos es el
+          orden de pintado ⇒ la principal (área o línea) queda por encima. Trazo
+          fino y sin relleno: la jerarquía la marca el trazo, no el sombreado. */}
+      {seriesSecundarias?.filter((s) => !s.encima).map(lineaSecundaria)}
       {area ? (
         <>
           {valoresPorMes ? (
@@ -573,6 +573,9 @@ export function EvolutionChart({
           activeDot={{ r: 4, fill: color }}
         />
       )}
+      {/* Secundarias destacadas (`encima`): se pintan después del área para que
+          el sombreado no las tape. */}
+      {seriesSecundarias?.filter((s) => s.encima).map(lineaSecundaria)}
       {/* Valores por mes: van DESPUÉS de las series para quedar por encima del
           área y de la línea (si van antes, el relleno los tapa). */}
       {valoresPorMes && (
@@ -580,10 +583,6 @@ export function EvolutionChart({
       )}
     </>
   );
-
-  /** Color de una serie secundaria (gris atenuado si no se indica). */
-  const colorSecundaria = (s: SerieSecundaria) =>
-    s.color ?? "var(--muted-foreground)";
 
   /**
    * Trazo de las **secundarias**: fino y **semitransparente** (2026-10-09, pedido
@@ -593,6 +592,32 @@ export function EvolutionChart({
    */
   const GROSOR_SECUNDARIA = 1.2;
   const OPACIDAD_SECUNDARIA = 0.55;
+
+  /** Color de una serie secundaria (gris atenuado si no se indica). */
+  const colorSecundaria = (s: SerieSecundaria) =>
+    s.color ?? "var(--muted-foreground)";
+
+  /** Serie secundaria: permite punteado, otro grosor/opacidad y pintarse arriba. */
+  const lineaSecundaria = (s: SerieSecundaria) => (
+    <Line
+      key={s.key}
+      type="monotone"
+      dataKey={s.key}
+      name={s.label}
+      stroke={colorSecundaria(s)}
+      strokeWidth={s.strokeWidth ?? GROSOR_SECUNDARIA}
+      strokeOpacity={s.opacity ?? OPACIDAD_SECUNDARIA}
+      strokeDasharray={s.dash}
+      dot={false}
+      isAnimationActive={false}
+      activeDot={{
+        r: 2.5,
+        fill: colorSecundaria(s),
+        stroke: "none",
+        fillOpacity: 0.8,
+      }}
+    />
+  );
 
   /**
    * Series para la **leyenda** y el **tooltip**: la principal (`value`) primero y
@@ -660,7 +685,7 @@ export function EvolutionChart({
       {/* Leyenda: sólo con series secundarias (una sola serie no necesita
           rótulo: el nombre lo da el panel). Los puntos son el mismo color del
           trazo y la serie principal va con más peso. */}
-      {series && (
+      {series && !sinLeyenda && (
         <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
           {series.map((s) => (
             <span

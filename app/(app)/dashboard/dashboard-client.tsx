@@ -786,6 +786,23 @@ export function DashboardClient({
       <EvolutionChart
         encabezado={resultadosPanelHeader}
         data={data.evolucionResultados}
+        // 📈 Segunda línea (2026-12-06): resultado acumulado de cada mes desde el
+        // día 1 hasta el día actual (ej.: todos los meses cortados al día 6).
+        // Amarilla, punteada y sin sombreado; se pinta encima del área.
+        seriesSecundarias={[
+          {
+            key: "acumulado",
+            label: `Acumulado hasta el día ${Number(data.hoyServidor.slice(8, 10))}`,
+            color: "var(--warning)",
+            dash: "6 4",
+            strokeWidth: 2,
+            opacity: 1,
+            encima: true,
+          },
+        ]}
+        etiquetaPrincipal="Resultado"
+        // Sin leyenda (pedido del usuario): el tooltip identifica cada serie.
+        sinLeyenda
         // 📟 Verde: es **la misma serie** que el gráfico de la tarjeta de Balance
         // en Inicio ⇒ mismo color (pedido del usuario, 2026-10-03).
         color="var(--success)"
