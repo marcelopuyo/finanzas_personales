@@ -9,11 +9,11 @@ import type { AporteCuenta } from "../aportes-balance";
  * **Listado del aporte por cuenta** — el panel que se ve debajo del carrusel de
  * Inicio cuando la tarjeta en foco es la de **Balance Actual** (2026-10-03).
  *
- * Una fila por **cuenta** (aporte o no al total) con su **saldo** en la moneda
- * predeterminada y el **% que aporta**: primero las que suman al balance, de
- * **mayor a menor**, y al final las que no (rotuladas "No aporta"). El punto de
- * color de cada fila es el **mismo de la barra** de la tarjeta ⇒ el listado hace
- * de leyenda; las cuentas que no están en la barra van sin punto.
+ * Una fila por **cuenta** (aporte o no al total) con su **saldo en la moneda de
+ * esa cuenta** (2026-12-11) y el **% que aporta**: primero las que suman al
+ * balance, de **mayor a menor**, y al final las que no (rotuladas "No aporta").
+ * El punto de color de cada fila es el **mismo de la barra** de la tarjeta ⇒ el
+ * listado hace de leyenda; las cuentas que no están en la barra van sin punto.
  *
  * Reusa el estilo del listado de resultados mensuales / movimientos: filas
  * multilínea en mobile y tabla desde `sm`, dentro del recuadro `bg-card`.
@@ -24,7 +24,7 @@ export function AporteCuentasLista({
   onIrACuenta,
 }: {
   data: AporteCuenta[];
-  /** ISO de la moneda de los saldos (la predeterminada del usuario). */
+  /** ISO de la moneda predeterminada (respaldo si la cuenta no trae la suya). */
   currency: string;
   /**
    * Tocar una fila **desplaza el carrusel** a la tarjeta de esa cuenta (pedido del
@@ -32,7 +32,9 @@ export function AporteCuentasLista({
    */
   onIrACuenta?: (cuentaId: number) => void;
 }) {
-  const monto = (v: number) => numberToCurrency(v, currency);
+  /** Saldo en la **moneda de la cuenta** (la predeterminada si no viene). */
+  const monto = (c: AporteCuenta) =>
+    numberToCurrency(c.saldoCuenta, c.monedaISO ?? currency);
   const aporte = (p: number) => `${p.toFixed(1).replace(/\.0$/, "")} %`;
 
   const columns: ColumnDef<AporteCuenta>[] = [
@@ -63,10 +65,12 @@ export function AporteCuentasLista({
         <span
           className={cn(
             "font-medium tabular-nums",
-            row.original.value < 0 ? "text-danger" : "text-card-foreground"
+            row.original.saldoCuenta < 0
+              ? "text-danger"
+              : "text-card-foreground"
           )}
         >
-          {monto(row.original.value)}
+          {monto(row.original)}
         </span>
       ),
     },
@@ -141,12 +145,12 @@ export function AporteCuentasLista({
                           <p
                             className={cn(
                               "text-[15px] leading-4.75 tabular-nums",
-                              c.value < 0
+                              c.saldoCuenta < 0
                                 ? "text-danger"
                                 : "text-card-foreground"
                             )}
                           >
-                            {monto(c.value)}
+                            {monto(c)}
                           </p>
                           <p className="text-[11px] leading-3.5 tabular-nums text-subtitle">
                             {c.aportaAlBalance

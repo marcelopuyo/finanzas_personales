@@ -7,8 +7,12 @@ export interface AporteCuenta {
   name: string;
   /** Id de la cuenta real (queda `undefined` en las tarjetas sintéticas). */
   id?: number;
-  /** Saldo en la **moneda predeterminada** del usuario. */
+  /** Saldo convertido a la **moneda predeterminada** (ordena y calcula el %). */
   value: number;
+  /** Saldo en la **moneda de la cuenta**: es el monto que muestra el listado. */
+  saldoCuenta: number;
+  /** ISO de la moneda de la cuenta (formatea `saldoCuenta`). */
+  monedaISO?: string;
   /** Aporte sobre el **total de las cuentas que aportan** (0-100). */
   percent: number;
   /**
@@ -42,8 +46,9 @@ export interface AporteCuenta {
  * - Color por **posición** entre las cuentas pintadas en la barra
  *   (`DONUT_PALETTE`), compartido barra ↔ listado.
  *
- * ℹ️ Los saldos ya vienen convertidos a la moneda predeterminada
- * (`saldoPredeterminado`), así cuentas de monedas distintas son comparables.
+ * ℹ️ Dos saldos por cuenta: `value` (en la moneda **predeterminada**, convierte
+ * todas a la misma ⇒ sirve para ordenar y repartir el %) y `saldoCuenta` (en la
+ * **moneda de la cuenta**, que es el monto que muestra el listado, 2026-12-11).
  */
 export function calcularAportes(
   cuentas: DashboardData["cuentas"]
@@ -53,6 +58,8 @@ export function calcularAportes(
       name: c.title,
       id: c.id,
       value: c.saldoPredeterminado,
+      saldoCuenta: c.saldoCuenta,
+      monedaISO: c.monedaISO,
       aportaAlBalance: c.aportaAlBalance,
     }))
     .sort((a, b) => {

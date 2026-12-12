@@ -39,6 +39,11 @@ export interface DashboardData {
     /** Nombre del tipo de cuenta (para el icono de la tarjeta). */
     tipo?: string;
     /**
+     * Saldo de la cuenta **en su propia moneda** (el listado de *Balance Actual*
+     * de Inicio lo muestra así, 2026-12-11).
+     */
+    saldoCuenta: number;
+    /**
      * Saldo de la cuenta **en la moneda predeterminada del usuario** (2026-10-02,
      * `rediseno-ui`): es la serie del **gráfico de barras "Aporte al balance"**
      * que se pinta debajo de la tarjeta *Balance Actual* de Inicio.
@@ -149,6 +154,8 @@ export async function fetchDashboardData(): Promise<DashboardData> {
     monedaISO?: string;
     /** Nombre del tipo de cuenta (para el icono de la tarjeta). */
     tipo?: string;
+    /** Saldo en la moneda **de la cuenta** (listado de Balance Actual). */
+    saldoCuenta: number;
     /** Saldo convertido a `monedaPredeterminadaISO` (barras del balance). */
     saldoPredeterminado: number;
     /** ¿Suma al balance actual? (switch del CRUD de cuentas). */
@@ -161,6 +168,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
     values: c.valoresEjeX || [],
     monedaISO: c.monedaCodigoISO ?? "ARS",
     tipo: c.tipoNombre ?? undefined,
+    saldoCuenta: c.saldoCuenta,
     saldoPredeterminado: c.saldoEnPredeterminada,
     aportaAlBalance: c.incluirEnBalance,
   }));
