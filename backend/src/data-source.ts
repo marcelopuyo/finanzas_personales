@@ -37,7 +37,10 @@ export const ENTITIES = [
   HistoricoCuenta, Inflacion, CategoriaGasto, Gasto,
   Tarjeta, PeriodoTarjeta, MovimientoTarjeta,
   Trabajo, Liquidacion, JornadaTrabajo, TareaTrabajo, Prestamo, Movimiento,
-  Usuario, WebauthnCredential, VozAlias,
+  Usuario, WebauthnCredential,
+  // Se mantiene registrada para que `migration:generate` no vea `voz_alias` como
+  // tabla huérfana y proponga un DROP (el dictado está archivado; la tabla se conserva).
+  VozAlias,
 ];
 
 export const AppDataSource = new DataSource({

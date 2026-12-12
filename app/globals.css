@@ -294,29 +294,12 @@ html.fp-sin-red [data-app-lock] {
   display: none;
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
-   FAB DE VOZ (2026-09-23 · fase G1 del replanteo de la voz, plan §14)
-
-   Un solo botón global (R1), abajo a la derecha (R4) y **apilado** sobre la acción
-   primaria de la pantalla: `BottomActionBar` marca `data-barra-inferior` cuando
-   está presente (la barra completa o el FAB suelto del modo swipe) y el FAB de voz
-   sube para no taparlo. Se resuelve con `:has()` ⇒ sin estado compartido ni JS.
-
-   ⚠️ La regla del apilado va dentro de un media query porque esa barra es
-   `lg:hidden`: en escritorio sigue en el DOM (oculta) y si no, subiría el FAB al
-   pedo. En mobile la posición es la misma en todas las pantallas (nunca salta).
-   ───────────────────────────────────────────────────────────────────────── */
-/* ⚠️ Desde la rama `rediseno-ui` (2026-10-01) el disparador del dictado es el 🎤 de
-   la **top bar**: el contenedor de la burbuja se ancla ARRIBA, justo debajo de la
-   cabecera (`--app-top` ya suma el safe-area) y la burbuja cuelga hacia abajo
-   (`flex-col-reverse`). El botón del componente queda oculto (`display:none`) y el
-   🎤 de la cabecera dispara `EVENTO_VOZ_DICTAR`. */
 /* BARRA DE ACCIONES vs BARRA DE NAVEGACIÓN (2026-10-01 · `rediseno-ui`):
    las pantallas principales llevan la barra de navegación abajo (`data-barra-nav`)
    y algunas traen además su propia barra de acciones inferior
    (`data-barra-inferior`, ver `ui/bottom-action-bar.tsx`). Cuando conviven —hoy en
    la Préstamos y en los **wizards** (`/movimientos/nuevo/*`)— la de acciones **sube**
-   para no taparla (mismo criterio que tenía el FAB de voz).
+   para no taparla.
 
    ⚠️ **El safe-area se cuenta UNA sola vez** (bug reportado el 2026-10-03: al
    cargar una jornada la barra quedaba "despegada" 34px de más): antes el
@@ -385,10 +368,6 @@ html.fp-sin-red [data-app-lock] {
   }
 }
 
-.fp-voz-fab {
-  top: calc(var(--app-top) + 0.5rem);
-}
-
 /* ─────────────────────────────────────────────────────────────────────────
    ZOOM PROPIO DEL CONTENIDO (2026-10-04)
 
@@ -422,8 +401,7 @@ html[data-zoom="on"] [data-app-shell] main {
    (El FAB de acciones con speed-dial y sus reglas `.fp-fab-acciones` /
    `.fp-dial-in` se ELIMINARON el 2026-10-03: las 3 acciones del circuito de
    trabajo son ahora botones al pie del mini-panel de Ingresos —`AccionCirculo`—
-   y ya no hay ningún FAB de pantalla. El único flotante del pie es el FAB de
-   voz, que se apila sobre la barra de navegación con las reglas de arriba.) */
+   y ya no hay ningún FAB de pantalla ni flotante propio del pie.) */
 
 /* ─────────────────────────────────────────────────────────────────────────
    BARRA INFERIOR “LIQUID GLASS” (2026-11-01 · pedido del usuario sobre la
@@ -603,27 +581,6 @@ html.fp-inicio-scrolled .topbar-inicio {
   border-bottom-color: var(--border);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-}
-
-/* Indicador de "escuchando" (R6: solo visual, sin texto). */
-@keyframes voz-pulso {
-  from {
-    transform: scale(1);
-    opacity: 0.5;
-  }
-  to {
-    transform: scale(1.8);
-    opacity: 0;
-  }
-}
-.fp-voz-pulso {
-  animation: voz-pulso 1.4s ease-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .fp-voz-pulso {
-    animation: none;
-    opacity: 0.45;
-  }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────

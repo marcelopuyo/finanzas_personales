@@ -77,6 +77,29 @@ estaba sin consumidores vivos** desde el rediseño de liquidaciones. **Se dejaro
 todavía no aprobó quitarlos): si se repone un CRUD hay que reponer su helper; si se confirma que no vuelven,
 se pueden borrar los 4 sin tocar nada más.
 
+## Voz — subsistema de dictado (2026-12-11)
+
+Se retiró del ejecutable el **control por voz** completo (pedido del usuario: aportaba poco y
+sumaba JS en el first load de todas las pantallas protegidas + 2 consultas por render del layout).
+Se archivó respetando la ruta original:
+
+| Archivo | Qué |
+| --- | --- |
+| `components/voz/**` | `VozFab`, `VozProvider`, `VozPantallaProvider` y `ChipAsignacion` |
+| `lib/voz/**` | Motor: `speech` (Web Speech API), parsers (`parse-intencion`/`parse-campos`), `intenciones`, `vocabulario`, `numeros`, `horas`, `fechas`, `opciones`, `normalizar`, `handoff`, `config` y `tipos` |
+| `app/(app)/voz/**` | Entrada por URL `/voz?t=…` (Atajo de Apple) y su pantalla de “no entendí” |
+| `app/(app)/movimientos/stepper/dictado-*.ts` | Configs declarativas de campos dictables de los flujos (gasto, transferencia, ajuste, jornada, tarea, cobro) |
+| `backend/src/queries/voz.ts` · `backend/src/actions/voz.ts` · `backend/src/lib/vocabulario.ts` | Lectura/escritura del vocabulario |
+
+ℹ️ La tabla **`voz_alias` se conserva** en DEV y PROD (con sus 360 filas de sistema): no se dropea.
+La migración `AddVozAlias1790100000000` queda en el historial (crea la tabla si se corre en una BD nueva).
+🔒 **La entidad `backend/src/entities/voz-alias.entity.ts` NO se archivó**: sigue en su lugar y registrada en
+`ENTITIES` (`backend/src/db.ts` y `backend/src/data-source.ts`) para que TypeORM mantenga la tabla en el
+modelo y `migration:generate` **no la proponga para DROP**.
+ℹ️ Para reponer el dictado: mover las carpetas de vuelta a su ruta, montar los providers + `<VozFab />` en
+`app/(app)/layout.tsx`/`components/layout/app-layout.tsx`, reponer el 🎤 de la top bar y volver a
+cablear los hooks (`useAliasDeCampo`, `useRegistrarPantallaDictable`) en las pantallas.
+
 ## Qué NO se archivó (a propósito)
 - **`backend/scripts/*.mjs`** (`migrate-to-pg.mjs`, `backfill-*.mjs`, `seed-admin.mjs`,
   `test-db.mjs`, `gen-demo-ejemplo.mjs`): son herramientas de operación. La bitácora

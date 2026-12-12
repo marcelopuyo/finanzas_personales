@@ -16,7 +16,7 @@
 // Después sigue la CONFIRMACIÓN (paso del wizard) y el guardado.
 // Se entra desde el ⋯ de `/trabajo` (modo directo: `/movimientos/nuevo/cobro`) o
 // desde el stepper `/movimientos`.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import { useMovimientoStepper } from "./stepper-context";
 import {
   StepShellFintech,
@@ -31,7 +31,7 @@ import {
 } from "./ui";
 import { Checkbox } from "@/components/ui/checkbox";
 import { decimalToTime, numberToCurrency, simboloMoneda } from "@/lib/utils";
-import { STEP_CONFIRMACION, type MovimientoData } from "./types";
+import { STEP_CONFIRMACION } from "./types";
 import {
   ETIQUETA_MODALIDAD,
   idsDeItems,
@@ -40,14 +40,6 @@ import {
   seleccionDeItems,
 } from "./cobro-items";
 import type { ItemPendienteOut } from "@/backend/src/queries/trabajos";
-import { useAliasDeCampo } from "@/components/voz/voz-provider";
-import {
-  useRegistrarPantallaDictable,
-  type PantallaDictable,
-  type ValoresPantalla,
-} from "@/components/voz/dictado-pantalla";
-import { aplicarDictadoSimple, escribirEnPantalla } from "./dictado-comun";
-import { crearDictadoCobro } from "./dictado-trabajo";
 
 export function CobrarTrabajo() {
   const { data, handleSetData, navigateTo, options, direct } =
@@ -221,88 +213,6 @@ export function CobrarTrabajo() {
       fechaHasta: "",
       montoOrigen: 0,
     });
-
-  /**
-   * **Dictado por voz (2026-09-27)**: la pantalla se declara dictable ante el FAB 🎤.
-   *
-   * 🔑 El **trabajo** es lo que dispara el flujo: nombrarlo hace lo mismo que
-   * tocarlo en la lista (tilda los pendientes, calcula el monto y avanza de
-   * sub-paso). Por eso va en `onValores`, que corre **antes** de escribir: lo
-   * dictado encima (monto/cuenta/fecha) pisa lo precargado porque es **explícito**.
-   *
-   * ⚠️ `idTrabajo` se saca de los valores que después escribe el hook: ya lo aplicó
-   * `elegirTrabajo()` con sus ítems y sus fechas, y reescribir el id solo dejaría el
-   * sub-paso a medias.
-   */
-  const opcionesCuentaVoz = useMemo(
-    () => options.cuentas.map((c) => ({ value: String(c.id), label: c.nombre })),
-    [options.cuentas]
-  );
-  const aliasCuenta = useAliasDeCampo("cuenta", opcionesCuentaVoz);
-  const configVoz = useMemo(() => {
-    const base = crearDictadoCobro({
-      trabajos: options.trabajos.map((t) => ({ id: t.id, nombre: t.nombre })),
-      cuentas: options.cuentas.map((c) => ({ id: c.id, nombre: c.nombre })),
-    });
-    return {
-      ...base,
-      campos: base.campos.map((campo) =>
-        campo.campo === "cuentaOrigen" ? { ...campo, alias: aliasCuenta } : campo
-      ),
-    };
-  }, [options.trabajos, options.cuentas, aliasCuenta]);
-  // Los datos frescos sin recrear la pantalla a cada tecla.
-  const dataRef = useRef(data);
-  useEffect(() => {
-    dataRef.current = data;
-  }, [data]);
-  /**
-   * Escribe en el wizard, pero **el trabajo pasa primero por `elegirTrabajo()`**: es
-   * lo que tilda los pendientes, calcula el monto y avanza de sub-paso (nombrarlo por
-   * voz tiene que hacer lo mismo que tocarlo en la lista). El `idTrabajo` se saca de
-   * lo que después escribe el wizard para no dejarlo a medias.
-   *
-   * ⚠️ `elegirTrabajo` va por **ref** y el ref se re-sincroniza en un efecto **sin
-   * array de dependencias** (mismo patrón que `lib/tap.ts`): la función se re-crea en
-   * cada render y ponerla como dependencia rearmaría el `useCallback` siempre.
-   */
-  const elegirTrabajoRef = useRef(elegirTrabajo);
-  useEffect(() => {
-    elegirTrabajoRef.current = elegirTrabajo;
-  });
-  const escribirVoz = useCallback(
-    (valores: ValoresPantalla) => {
-      const idTrabajo = Number(valores.idTrabajo ?? 0);
-      const actual = Number(
-        (dataRef.current as unknown as Record<string, unknown>).idTrabajo ?? 0
-      );
-      if (idTrabajo > 0 && idTrabajo !== actual) elegirTrabajoRef.current(idTrabajo);
-      const resto: ValoresPantalla = { ...valores };
-      delete resto.idTrabajo;
-      handleSetData(resto as unknown as Partial<MovimientoData>);
-    },
-    [handleSetData]
-  );
-  const pantallaVoz = useMemo<PantallaDictable>(
-    () => ({
-      config: configVoz,
-      aplicar: (resultado) =>
-        aplicarDictadoSimple(
-          resultado,
-          configVoz,
-          dataRef.current as unknown as Record<string, unknown>,
-          escribirVoz
-        ),
-      escribir: (valores) =>
-        escribirEnPantalla(
-          valores,
-          dataRef.current as unknown as Record<string, unknown>,
-          escribirVoz
-        ),
-    }),
-    [configVoz, escribirVoz]
-  );
-  useRegistrarPantallaDictable(pantallaVoz);
 
   const etiquetaItem = (i: ItemPendienteOut) => {
     const detalle =

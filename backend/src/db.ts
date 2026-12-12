@@ -37,7 +37,11 @@ const ENTITIES = [
   HistoricoCuenta, Inflacion, CategoriaGasto, Gasto,
   Tarjeta, PeriodoTarjeta, MovimientoTarjeta,
   Trabajo, Liquidacion, JornadaTrabajo, TareaTrabajo, Prestamo, Movimiento,
-  Usuario, WebauthnCredential, VozAlias,
+  Usuario, WebauthnCredential,
+  // Aunque el dictado por voz está archivado (2026-12-11), la entidad queda
+  // registrada para que TypeORM siga viendo `voz_alias` en el modelo: así
+  // `migration:generate` NO la propone para DROP (la tabla y sus datos se conservan).
+  VozAlias,
 ];
 
 // El driver `pg` devuelve `numeric` (OID 1700) como string. Como los montos y

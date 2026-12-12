@@ -5,7 +5,6 @@ import { ZoomContenido } from "./zoom-contenido";
 import { PullToRefresh } from "@/components/ui/pull-to-refresh";
 import { NavProgress } from "@/components/ui/nav-progress";
 import { OfflineNotice } from "@/components/pwa/offline-notice";
-import { VozFab } from "@/components/voz/voz-fab";
 
 /**
  * Layout del área protegida de la app: una ÚNICA top bar fija (logo a la
@@ -16,9 +15,6 @@ import { VozFab } from "@/components/voz/voz-fab";
  * El contenido va dentro de `PullToRefresh`, que es quien renderiza el `<main>`
  * que scrollea: ahí vive el gesto de "tirar para actualizar" (con el dedo en
  * mobile, y en desktop con la rueda/trackpad o arrastrando con el mouse).
- *
- * Los dos providers de la voz (`VozProvider` + `VozPantallaProvider`) se montan
- * **por fuera**, en `app/(app)/layout.tsx`: así envuelven al contenido y al FAB.
  */
 export default function AppLayout({
   children,
@@ -79,12 +75,6 @@ export default function AppLayout({
           recuperarlo, movelo de vuelta y montá `<DiagBarras />` acá + abrí con
           `?diag=1` (en la PWA se enciende solo). Ver `archivo/README.md` y
           `DeepSeek/bitacora.md` §224-§225. */}
-      {/* FAB 🎤 global (2026-09-23, fase G1 del replanteo de la voz). Va FUERA de
-          PullToRefresh porque maneja sus propios touch events y no debe disparar
-          el gesto de "tirar para actualizar".
-          ⚠️ Desde la rama `rediseno-ui` su **disparador vive en la top bar** y este
-          componente solo se ocupa de la burbuja (ver `top-bar.tsx`). */}
-      <VozFab />
     </div>
   );
 }

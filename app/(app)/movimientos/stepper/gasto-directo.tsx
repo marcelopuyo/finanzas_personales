@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { Camera } from "lucide-react";
 import { useMovimientoStepper } from "./stepper-context";
@@ -19,38 +19,9 @@ import { STEP_CONFIRMACION, type MovimientoData } from "./types";
 import { QuickCreateModal } from "@/components/ui/quick-create-modal";
 import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import { crearCategoriaGasto } from "@/backend/src/actions/gastos";
-import { crearDictadoGasto } from "./dictado-gasto";
-import { useAliasDeCampo } from "@/components/voz/voz-provider";
-import {
-  useRegistrarPantallaDictable,
-  type PantallaDictable,
-  type ValoresPantalla,
-} from "@/components/voz/dictado-pantalla";
 import { simboloMoneda, todayLocalISODate } from "@/lib/utils";
-import type { CampoDictable } from "@/lib/voz/tipos";
 import { CamaraEscaner } from "@/components/ocr/camara-escaner";
 import { extraerTicket, type CamposTicket } from "@/lib/ocr/parsear-ticket";
-
-/**
- * ¿El formulario **ya tiene** un valor en ese campo?
- *
- * 🔑 Es la mitad de la regla **7** de §15.4 (*"lo implícito no pisa"*): el dictado
- * sólo completa lo que está vacío. La **Fecha** cuenta como vacía mientras siga
- * siendo el día de hoy (es el valor inicial, no una decisión del usuario) ⇒
- * "gasté 500 ayer" sigue actualizando la fecha, pero si el usuario la eligió a
- * mano no se pisa.
- */
-function tieneValorEn(
-  campo: CampoDictable,
-  actuales: Record<string, unknown>
-): boolean {
-  const actual = actuales[campo.campo];
-  if (actual === undefined || actual === null || actual === "" || actual === 0) {
-    return false;
-  }
-  if (campo.tipo === "fecha") return String(actual) !== todayLocalISODate();
-  return true;
-}
 
 export function GastoDirecto() {
   const { data, handleSetData, navigateTo, options, addCategoriaGasto } =
@@ -225,179 +196,6 @@ export function GastoDirecto() {
     data.cuentaOrigen > 0 &&
     data.montoOrigen > 0 &&
     data.idCategoriaGasto > 0;
-
-  /**
-   * **Dictado por voz (G3)**: la pantalla se declara dictable ante el FAB 🎤.
-   *
-   * - `config` = los campos + las **opciones reales** de esta pantalla, con el
-   *   vocabulario ya fusionado (`useAliasDeCampo`: sistema + lo aprendido).
-   * - `aplicar` = escribe lo que se entendió y devuelve el **"antes"** (para
-   *   deshacer). Reusa la regla que ya existía: si la frase dejó la **Descripción**
-   *   pero no la Categoría o el Monto, se completan con el **último gasto con esa
-   *   misma descripción** (lo que la frase dijo **no** se pisa).
-   * - `escribir` = valores sueltos (✕ de un chip, elegir un candidato, deshacer).
-   *
-   * ⚠️ La voz **nunca guarda**: solo escribe los campos.
-   */
-  const dataRef = useRef(data);
-  useEffect(() => {
-    dataRef.current = data;
-  }, [data]);
-
-  const opcionesCuenta = useMemo(
-    () => options.cuentas.map((c) => ({ value: String(c.id), label: c.nombre })),
-    [options.cuentas]
-  );
-  const opcionesCategoria = useMemo(
-    () =>
-      options.categoriasGasto.map((c) => ({
-        value: String(c.id),
-        label: c.nombre,
-      })),
-    [options.categoriasGasto]
-  );
-  const aliasCuenta = useAliasDeCampo("cuenta", opcionesCuenta);
-  const aliasCategoria = useAliasDeCampo("categoriaGasto", opcionesCategoria);
-
-  const config = useMemo(() => {
-    const base = crearDictadoGasto(options);
-    return {
-      ...base,
-      campos: base.campos.map((campo) =>
-        campo.campo === "cuentaOrigen"
-          ? { ...campo, alias: aliasCuenta }
-          : campo.campo === "idCategoriaGasto"
-            ? { ...campo, alias: aliasCategoria }
-            : campo
-      ),
-    };
-  }, [options, aliasCuenta, aliasCategoria]);
-
-  const pantalla = useMemo<PantallaDictable>(
-    () => ({
-      config,
-      aplicar: async (resultado) => {
-        const actuales = dataRef.current as unknown as Record<string, unknown>;
-        const campoDe = (nombre: string) =>
-          config.campos.find((c) => c.campo === nombre);
-        const tieneValor = (campo: CampoDictable) => tieneValorEn(campo, actuales);
-        const tieneValorDe = (nombre: string) => {
-          const campo = campoDe(nombre);
-          return campo ? tieneValor(campo) : false;
-        };
-
-        /**
-         * Regla **7** del plan de voz (§15.4): **lo explícito pisa, lo implícito
-         * sólo completa campos vacíos**. El parser marca cada asignación como
-         * explícita (salió de la zona de un campo nombrado) o implícita; acá se
-         * descartan las implícitas cuyo campo **ya tiene valor** (lo que el
-         * usuario cargó a mano se respeta) y se avisa en la burbuja.
-         */
-        const omitidos: string[] = [];
-        const vigentes = resultado.asignaciones.filter((a) => {
-          if (a.explicito) return true;
-          const campo = campoDe(a.campo);
-          if (!campo || !tieneValor(campo)) return true;
-          omitidos.push(campo.etiqueta ?? campo.campo);
-          return false;
-        });
-
-        const valores: Record<string, string | number> = {};
-        for (const a of vigentes) valores[a.campo] = a.valor;
-
-        const descripcion =
-          typeof valores.descripcion === "string" ? valores.descripcion.trim() : "";
-        // El **historial** también es implícito ⇒ sólo completa campos que estén
-        // vacíos (si el usuario ya eligió categoría o monto, se respetan).
-        const faltaCategoria =
-          valores.idCategoriaGasto === undefined &&
-          !tieneValorDe("idCategoriaGasto");
-        const faltaMonto =
-          valores.montoOrigen === undefined && !tieneValorDe("montoOrigen");
-
-        if (descripcion && (faltaCategoria || faltaMonto)) {
-          setBuscandoUltimo(true);
-          try {
-            const ultimo = await ultimoGastoPorDescripcionAction({
-              descripcion,
-              idCuenta:
-                Number(valores.cuentaOrigen) ||
-                dataRef.current.cuentaOrigen ||
-                undefined,
-              // El dictado llega en minúsculas: se compara igual, pero exacto.
-              sinMayusculas: true,
-            });
-            if (ultimo) {
-              if (
-                faltaCategoria &&
-                ultimo.categoriaId &&
-                options.categoriasGasto.some((c) => c.id === ultimo.categoriaId)
-              ) {
-                valores.idCategoriaGasto = ultimo.categoriaId;
-                vigentes.push({
-                  campo: "idCategoriaGasto",
-                  valor: ultimo.categoriaId,
-                  texto: descripcion,
-                  origen: "historial",
-                  puntaje: 1,
-                });
-              }
-              if (faltaMonto && ultimo.monto > 0) {
-                valores.montoOrigen = ultimo.monto;
-                vigentes.push({
-                  campo: "montoOrigen",
-                  valor: ultimo.monto,
-                  texto: descripcion,
-                  origen: "historial",
-                  puntaje: 1,
-                });
-              }
-            }
-          } catch {
-            // Si la consulta falla, se aplica igual lo que se entendió de la frase.
-          } finally {
-            setBuscandoUltimo(false);
-          }
-        }
-
-        // Snapshot del "antes" **de los campos que se van a tocar**.
-        const antes: ValoresPantalla = {};
-        for (const campo of Object.keys(valores)) {
-          antes[campo] = (
-            dataRef.current as unknown as Record<string, string | number | undefined>
-          )[campo];
-        }
-        handleSetData(valores as unknown as Partial<MovimientoData>);
-
-        // El FAB arma los chips y el aviso con el resultado **filtrado**.
-        resultado.asignaciones = vigentes;
-        resultado.valores = valores;
-        resultado.omitidos = omitidos;
-        return antes;
-      },
-      /**
-       * Escribe valores sueltos (✕ de un chip, elegir un candidato, deshacer) y
-       * devuelve el **"antes"** de esos campos: así el chip que agrega el FAB al
-       * elegir un candidato también sabe a qué valor volver.
-       */
-      escribir: (valores) => {
-        const antes: ValoresPantalla = {};
-        for (const campo of Object.keys(valores)) {
-          antes[campo] = (
-            dataRef.current as unknown as Record<string, string | number | undefined>
-          )[campo];
-        }
-        handleSetData(valores as unknown as Partial<MovimientoData>);
-        return antes;
-      },
-    }),
-    [config, handleSetData, options]
-  );
-
-  useRegistrarPantallaDictable(pantalla);
-
-  // ℹ️ La **vía B** (aprender la corrección) se mudó al paso de confirmación
-  // (2026-09-24): se aprende **al guardar con éxito**, no al tocar Siguiente.
 
   // ── Layout "fintech" (diseño D, 2026-10-01) ────────────────────────────────
   // Moneda de la cuenta elegida: da el símbolo del héroe (monto).

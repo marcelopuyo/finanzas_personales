@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { Camera } from "lucide-react";
 import { toast } from "sonner";
 import { useMovimientoStepper } from "./stepper-context";
@@ -29,14 +29,6 @@ import {
   extraerJornada,
   type CamposJornada,
 } from "@/lib/ocr/parsear-parte-trabajo";
-import { useAliasDeCampo } from "@/components/voz/voz-provider";
-import {
-  useRegistrarPantallaDictable,
-  type PantallaDictable,
-  type ValoresPantalla,
-} from "@/components/voz/dictado-pantalla";
-import { aplicarDictadoSimple, escribirEnPantalla } from "./dictado-comun";
-import { crearDictadoJornada } from "./dictado-trabajo";
 
 /**
  * Paso del wizard: cargar una nueva jornada de trabajo.
@@ -49,77 +41,10 @@ export function JornadaTrabajo() {
   /** Escáner de partes: se abre con el botón y se cierra al leer o al cancelar. */
   const [escanerAbierto, setEscanerAbierto] = useState(false);
 
-  /**
-   * Solo trabajos de modalidad `horas_variables` admiten jornadas.
-   *
-   * ⚠️ **Memoizado a propósito**: `filter` devuelve un array **nuevo** en cada render
-   * y alimenta las dependencias de la config de voz ⇒ sin esto la pantalla se
-   * **re-registraba** ante el FAB en cada render y el wizard entraba en un bucle
-   * ("Maximum update depth exceeded", visto en el celular el 2026-09-27).
-   */
-  const trabajosHoras = useMemo(
-    () =>
-      options.trabajos.filter(
-        (t) => (t.modalidadCobro ?? "horas_variables") === "horas_variables"
-      ),
-    [options.trabajos]
+  // Solo trabajos de modalidad `horas_variables` admiten jornadas.
+  const trabajosHoras = options.trabajos.filter(
+    (t) => (t.modalidadCobro ?? "horas_variables") === "horas_variables"
   );
-
-  /**
-   * **Dictado por voz (2026-09-27)**: la pantalla se declara dictable ante el FAB 🎤
-   * ("trabajé en publix el 25 de 9 a 17", "cargá una jornada de 13 a 17 con 100 de
-   * propina en billetera"). Usa las piezas compartidas de `dictado-comun.ts`
-   * (regla 7 + snapshot), igual que transferencia y ajuste.
-   */
-  const opcionesCuentaVoz = useMemo(
-    () => options.cuentas.map((c) => ({ value: String(c.id), label: c.nombre })),
-    [options.cuentas]
-  );
-  const aliasCuenta = useAliasDeCampo("cuenta", opcionesCuentaVoz);
-  const configVoz = useMemo(() => {
-    const base = crearDictadoJornada({
-      trabajos: trabajosHoras.map((t) => ({ id: t.id, nombre: t.nombre })),
-      cuentas: options.cuentas.map((c) => ({ id: c.id, nombre: c.nombre })),
-    });
-    return {
-      ...base,
-      campos: base.campos.map((campo) =>
-        campo.campo === "cuentaPropina" ? { ...campo, alias: aliasCuenta } : campo
-      ),
-    };
-  }, [trabajosHoras, options.cuentas, aliasCuenta]);
-  // Los datos frescos sin recrear la pantalla a cada tecla (si no, el FAB
-  // re-registraría la pantalla en cada cambio de un campo).
-  const dataRef = useRef(data);
-  useEffect(() => {
-    dataRef.current = data;
-  }, [data]);
-  const escribirVoz = useCallback(
-    (valores: ValoresPantalla) => {
-      handleSetData(valores as unknown as Partial<MovimientoData>);
-    },
-    [handleSetData]
-  );
-  const pantallaVoz = useMemo<PantallaDictable>(
-    () => ({
-      config: configVoz,
-      aplicar: (resultado) =>
-        aplicarDictadoSimple(
-          resultado,
-          configVoz,
-          dataRef.current as unknown as Record<string, unknown>,
-          escribirVoz
-        ),
-      escribir: (valores) =>
-        escribirEnPantalla(
-          valores,
-          dataRef.current as unknown as Record<string, unknown>,
-          escribirVoz
-        ),
-    }),
-    [configVoz, escribirVoz]
-  );
-  useRegistrarPantallaDictable(pantallaVoz);
 
   const horaValida =
     !!data.horaDesde && !!data.horaHasta && data.horaDesde < data.horaHasta;

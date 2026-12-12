@@ -3,8 +3,7 @@
  * antepone a los motivos escritos a mano.
  *
  * Módulo **puro** y **compartido** (cliente + backend): lo consumen la UI del paso
- * del wizard (`app/(app)/movimientos/stepper/transferencia.tsx`), su config de voz
- * (`stepper/dictado-transferencia.ts`), la validación
+ * del wizard (`app/(app)/movimientos/stepper/transferencia.tsx`), la validación
  * (`backend/src/validation/movimientos.ts`) y la action `transferir`
  * (`backend/src/actions/movimientos.ts`) ⇒ los presets y el prefijo viven en **un
  * solo lugar**.

@@ -152,4 +152,4 @@ export const MOVIMIENTO_TIPO_PARAM: Record<MovimientoConcepto, string> = {
 
 // ⚠️ Los motivos de transferencia (presets + el prefijo `Transf - ` de los
 // personalizados) viven en el módulo compartido `@/lib/motivos-transferencia`
-// (los usan la UI, la voz y el backend).
+// (los usan la UI y el backend).
