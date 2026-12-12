@@ -11,6 +11,11 @@ import { NO_REMEMBER, PENDING_CLEAR } from "@/lib/session-flags";
  *   volver a loguearse (con contraseña o biometría).
  * - Recargar la página (F5) → NO desloguea.
  * - Sesión con "mantener la sesión" → no se toca.
+ * - **Con passkey en este equipo → no se toca NADA** (2026-12-12): el candado
+ *   biométrico ya impide ver la app sin biometría, así que tirar la sesión solo
+ *   forzaba un login y el skeleton. La sesión sigue venciendo por inactividad
+ *   (1 h) y por el `exp` del token; si venció, el candado deja reentrar con la
+ *   passkey sin borrar la caché. Sin passkey rige todo lo de abajo.
  *
  * Cómo funciona (dos defensas):
  * 1. **Cierre heredado.** Al montar pregunta al servidor de qué tipo es la sesión
@@ -60,11 +65,16 @@ export function SessionGuard() {
       try {
         const res = await fetch("/api/auth/session-kind", { cache: "no-store" });
         if (!res.ok) return;
-        const { estado } = (await res.json()) as {
+        const { estado, bloqueoBiometrico } = (await res.json()) as {
           estado?: "none" | "temporal" | "persistente";
+          bloqueoBiometrico?: boolean;
         };
         // Sin sesión, o sesión con "mantener la sesión": nada que hacer.
         if (cancelado || estado !== "temporal") return;
+        // Con passkey, el candado es la barrera: no se tira la sesión ni se arma
+        // el cierre por `pagehide`. Es lo que permite abrir desde la caché sin
+        // depender de "mantener la sesión" (la sesión igual vence por inactividad).
+        if (bloqueoBiometrico) return;
 
         if (sessionStorage.getItem(NO_REMEMBER) !== "1") {
           // Sesión temporal heredada de un cierre anterior: se corta.

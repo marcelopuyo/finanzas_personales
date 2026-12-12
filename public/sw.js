@@ -16,7 +16,7 @@
  * - ESTÁTICOS (`/_next/static/**`, `/icons/**`) → cache-first. Los chunks llevan
  *   hash, así que nunca se sirven viejos.
  * - NAVEGACIONES (documentos) → **stale-while-revalidate** cuando la app habilitó
- *   el "arranque instantáneo" (`fp:set-instant-open`: sesión persistente o candado
+ *   el "arranque instantáneo" (`fp:set-instant-open`: candado biométrico
  *   biométrico): se sirve el documento cacheado al instante y se revalida en
  *   segundo plano. Sin ese permiso, network-first SIN timeout (la caché entra
  *   solo cuando la red falla), como antes.
@@ -101,6 +101,18 @@ const MSG_CLEAR_DOCUMENTS = "fp:clear-documents";
  * (`MSG_AM_I_FROM_CACHE`) para revalidar en silencio solo en el primer caso.
  */
 const servedFromCache = new Map();
+
+/**
+ * Cola de las operaciones que tocan la caché de DOCUMENTOS. El login manda
+ * `clear-documents` (borra `fp-data`/`fp-meta`/`fp-policy`) y **enseguida**
+ * `set-instant-open`; sin serializar, el borrado podía terminar después de la
+ * escritura y dejar la política apagada hasta la próxima carga.
+ */
+let colaDocumentos = Promise.resolve();
+function enColaDocumentos(tarea) {
+  colaDocumentos = colaDocumentos.then(tarea, tarea);
+  return colaDocumentos;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Ciclo de vida
@@ -361,7 +373,7 @@ async function fetchDocumentoYGuardar(request) {
 /**
  * Navegación de documento.
  *
- * **Con arranque instantáneo habilitado** (sesión persistente o candado
+ * **Con arranque instantáneo habilitado** (candado biométrico
  * biométrico): devuelve YA el documento cacheado y deja corriendo el fetch real
  * (`event.waitUntil`) para refrescar `fp-data`. La página recibe `stale: true` y
  * pide el RSC actualizado en silencio (sin banner ni skeleton).
@@ -604,7 +616,9 @@ self.addEventListener("message", (event) => {
 
   // La app avisa si este dispositivo puede arrancar desde la caché al instante.
   if (data.type === MSG_SET_INSTANT_OPEN) {
-    event.waitUntil(setInstantOpen(data.enabled === true));
+    event.waitUntil(
+      enColaDocumentos(() => setInstantOpen(data.enabled === true))
+    );
     return;
   }
 
@@ -625,7 +639,7 @@ self.addEventListener("message", (event) => {
   // Login exitoso: fuera SOLO los documentos (y la política de arranque
   // instantáneo). Así nunca se sirven pantallas cacheadas de otro usuario.
   if (data.type === MSG_CLEAR_DOCUMENTS) {
-    event.waitUntil(clearDocuments());
+    event.waitUntil(enColaDocumentos(clearDocuments));
     return;
   }
 

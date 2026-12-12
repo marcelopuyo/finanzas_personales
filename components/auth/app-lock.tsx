@@ -1,15 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Fingerprint, Loader2, Lock } from "lucide-react";
 import Logo from "@/components/layout/logo";
-import { clearAllCaches } from "@/lib/pwa";
+import {
+  clearAllCaches,
+  limpiarDocumentosCache,
+  marcarArranqueInstantaneo,
+} from "@/lib/pwa";
 import { DASHBOARD_CACHE_REFRESH_EVENT } from "@/lib/dashboard-cache";
 import { servidorResponde } from "@/lib/net";
 import { leerGraciaMs } from "@/lib/app-lock-prefs";
 import { NO_REMEMBER, PENDING_CLEAR } from "@/lib/session-flags";
 import {
+  guardarUsuarioDeCache,
+  leerUsuarioDeCache,
+  olvidarUsuarioDeCache,
+} from "@/lib/usuario-dispositivo";
+import {
   desbloquearConBiometria,
+  entrarConBiometria,
   webAuthnUsable,
 } from "@/lib/webauthn-client";
 
@@ -42,6 +53,20 @@ import {
  * (`habilitado`, resuelto en el servidor): sin passkey, bloquear
  * sería dejar al usuario afuera.
  *
+ * 🔑 **Desde el 2026-12-12 el candado aplica también a sesiones persistentes**
+ * (decisión del usuario para tener arranque instantáneo): "mantener la sesión"
+ * evita el **login**, pero al abrir/reanudar se sigue pidiendo biometría. La
+ * gracia (`lib/app-lock-prefs.ts`) sigue rigiendo la reanudación desde segundo
+ * plano.
+ *
+ * 🔁 **Reingreso sin contraseña (§276):** si la sesión ya no existe (vencida por
+ * inactividad, cookie borrada, etc.), el candado **no** manda a `/login` ni borra
+ * la caché: muestra "Entrar con biometría" y abre una sesión nueva con la misma
+ * passkey (`entrarConPasskey`). Si la cuenta autenticada es la dueña de los
+ * documentos cacheados (`lib/usuario-dispositivo.ts`), el dashboard sigue a la
+ * vista sin skeleton y la revalidación corre en silencio. Así la apertura
+ * instantánea no depende de "mantener la sesión iniciada".
+ *
  * La **gracia** (cuánto puede estar en segundo plano sin bloquearse) es una
  * preferencia por dispositivo, configurable en Perfil: `lib/app-lock-prefs.ts`.
  *
@@ -50,13 +75,13 @@ import {
  * renderiza este overlay ANTES del contenido) para que el primer paint ya sea el
  * bloqueo y no se vea ni un frame de la pantalla: el bug reportado el 2026-09-15
  * era justamente que el dashboard se veía 1-2 s hasta que el sistema avisaba el
- * `visibilitychange`. Una sesión persistente deshabilita el candado desde el
- * layout raíz para respetar "mantener la sesión"; la gracia aplica al volver del
- * segundo plano en sesiones temporales.
+ * `visibilitychange`. El candado aplica también a sesiones persistentes (2026-12-12),
+ * así el arranque instantáneo puede mostrar el dashboard cacheado **detrás del
+ * candado** sin pedir login; la gracia rige la reanudación desde segundo plano.
  *
- * ⚠️ Si la sesión venció por **inactividad** (1 h, `lib/session-idle.ts`), el
- * desbloqueo recibe 401 y la app manda a `/login`: ahí la biometría ya no alcanza
- * (la barrera es del servidor, no de esta pantalla).
+ * ⚠️ Si la sesión venció por **inactividad** (1 h, `lib/session-idle.ts`) o el
+ * servidor ya no la reconoce, el desbloqueo recibe 401 y se pasa a
+ * `pideIngreso` (reingreso con la passkey), no a `/login`.
  *
  * ⚠️ **Sin servidor (endurecido el 2026-09-17 por decisión del usuario)**: hay
  * que distinguir DOS casos, porque no significan lo mismo:
@@ -75,6 +100,7 @@ import {
  * sesión del servidor.
  */
 export function AppLock({ habilitado }: { habilitado: boolean }) {
+  const router = useRouter();
   // Arranque: si este equipo tiene passkey, el bloqueo arranca PUESTO (igual que
   // en el HTML del servidor: mismo valor ⇒ no hay desajuste de hidratación).
   const [bloqueado, setBloqueado] = useState(habilitado);
@@ -85,6 +111,12 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
    * aviso y se reintenta solo (decisión del usuario, 2026-09-17).
    */
   const [sinServidor, setSinServidor] = useState(false);
+  /**
+   * La sesión del servidor ya no existe (vencida/cerrada): el candado no puede
+   * "desbloquear", pero sí **volver a entrar con la passkey** sin borrar la
+   * caché, así la app abre al instante igual (§276).
+   */
+  const [pideIngreso, setPideIngreso] = useState(false);
   /**
    * El navegador no dejó ni ABRIR el prompt biométrico porque no hubo gesto del
    * usuario (lo pide iOS/Safari). No es un fallo ni una cancelación: hay que
@@ -116,6 +148,7 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
     setBloqueado(false);
     setError("");
     setHayQueTocar(false);
+    setPideIngreso(false);
   }, []);
 
   /** Marca/limpia el estado "el servidor no responde" (ref + estado). */
@@ -151,10 +184,12 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
       setHayQueTocar(false);
       try {
         const resultado = await desbloquearConBiometria();
-        // La sesión venció mientras la app estaba en segundo plano: no hay nada
-        // que desbloquear, hay que volver a ingresar.
+        // La sesión venció mientras la app estaba en segundo plano (o se abrió
+        // desde la caché sin sesión). No hay nada que desbloquear, pero **no** se
+        // borra la caché ni se manda a /login: se ofrece reentrar con la passkey
+        // acá mismo, así el dashboard cacheado sigue a la vista (§276).
         if (resultado.sesionVencida) {
-          window.location.replace("/login");
+          setPideIngreso(true);
           return;
         }
         if (!resultado.ok) {
@@ -184,6 +219,59 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
     },
     [marcarSinServidor, soltar]
   );
+
+  /**
+   * Reingreso desde el candado cuando la sesión ya no existe.
+   *
+   * Usa la MISMA passkey del dispositivo pero por la puerta del LOGIN (el
+   * servidor exige verificación de usuario): abre una sesión nueva sin pedir
+   * contraseña. La caché **no se borra** si el usuario autenticado es el dueño de
+   * los documentos guardados ⇒ el dashboard cacheado sigue a la vista y el
+   * skeleton no aparece (§276). Si entró otra cuenta, se purga y se recarga.
+   */
+  const entrarConPasskey = useCallback(async () => {
+    if (ceremonia.current) return;
+    ceremonia.current = true;
+    setCargando(true);
+    setError("");
+    try {
+      const resultado = await entrarConBiometria(false, { desdeCandado: true });
+      if (!resultado.ok) {
+        setError(
+          resultado.name === "NotAllowedError"
+            ? "No se completó la biometría. Tocá de nuevo para intentar."
+            : resultado.error ?? "No pudimos entrar con biometría."
+        );
+        return;
+      }
+
+      // Sesión nueva equivalente a un login "no recordar" (la barrera es el candado).
+      sessionStorage.setItem(NO_REMEMBER, "1");
+      sessionStorage.removeItem(PENDING_CLEAR);
+      marcarArranqueInstantaneo(true);
+
+      const duenoCache = leerUsuarioDeCache();
+      if (
+        resultado.userId === undefined ||
+        (duenoCache !== null && duenoCache !== resultado.userId)
+      ) {
+        // Sin certeza de que la caché sea de esta cuenta, no se muestra.
+        await limpiarDocumentosCache();
+        window.location.replace("/dashboard");
+        return;
+      }
+      guardarUsuarioDeCache(resultado.userId);
+
+      ultimoExito.current = Date.now();
+      soltar();
+      window.dispatchEvent(new Event(DASHBOARD_CACHE_REFRESH_EVENT));
+      // Datos frescos con la sesión nueva (RSC: no vuelve a mostrar el skeleton).
+      router.refresh();
+    } finally {
+      ceremonia.current = false;
+      setCargando(false);
+    }
+  }, [router, soltar]);
 
   // CONECTIVIDAD (2026-09-17). Dos cosas:
   // 1) La clase `fp-sin-red` la agrega el script del <head> ANTES del primer
@@ -339,6 +427,7 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
       // si la sesión quedó viva y borrar el caché dejaría al usuario sin el modo
       // lectura offline (§96).
       if (respondio) await clearAllCaches();
+      olvidarUsuarioDeCache();
       sessionStorage.removeItem(NO_REMEMBER);
       sessionStorage.removeItem(PENDING_CLEAR);
       window.location.replace("/login");
@@ -366,7 +455,8 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
       onClick={(evento) => {
         if (cargando || sinServidor) return;
         if ((evento.target as Element).closest("button, a, input, label, select")) return;
-        void desbloquear();
+        if (pideIngreso) void entrarConPasskey();
+        else void desbloquear();
       }}
     >
       <Logo size={17} />
@@ -379,16 +469,20 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
         <p className="max-w-70 text-[13px] text-subtitle">
           {sinServidor
             ? "El servidor no responde: no podemos verificar tu biometría. Se va a desbloquear solo cuando vuelva la conexión."
-            : hayQueTocar
-              ? "Tocá la pantalla para entrar con la biometría."
-              : "Desbloqueá con biometría para seguir donde estabas."}
+            : pideIngreso
+              ? "Tu sesión se cerró. Entrá con biometría para seguir donde estabas."
+              : hayQueTocar
+                ? "Tocá la pantalla para entrar con la biometría."
+                : "Desbloqueá con biometría para seguir donde estabas."}
         </p>
       </div>
 
       <div className="flex w-full max-w-70 flex-col gap-2.5">
         <button
           type="button"
-          onClick={() => void desbloquear()}
+          onClick={() =>
+            pideIngreso ? void entrarConPasskey() : void desbloquear()
+          }
           disabled={cargando}
           className="flex items-center justify-center gap-2 rounded-md bg-primary py-2.5 text-[13px] text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
         >
@@ -399,9 +493,11 @@ export function AppLock({ habilitado }: { habilitado: boolean }) {
           )}
           {cargando
             ? "Esperando biometría..."
-            : sinServidor
-              ? "Reintentar"
-              : "Desbloquear"}
+            : pideIngreso
+              ? "Entrar con biometría"
+              : sinServidor
+                ? "Reintentar"
+                : "Desbloquear"}
         </button>
 
         {error && <p className="text-[11.5px] text-danger">{error}</p>}

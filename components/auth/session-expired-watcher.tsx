@@ -49,6 +49,7 @@ function instalarInterceptor() {
         res.redirected &&
         esServerAction(args[0], args[1]) &&
         !enLoginOregister() &&
+        !candadoPuesto() &&
         new URL(res.url, window.location.href).pathname === "/login"
       ) {
         // La sesión se cayó: la Server Action no llegó a ejecutarse.
@@ -73,4 +74,12 @@ function esServerAction(input: RequestInfo | URL, init?: RequestInit): boolean {
 function enLoginOregister(): boolean {
   const p = window.location.pathname;
   return p === "/login" || p === "/register";
+}
+
+/**
+ * Con el candado arriba NO se navega a /login: si la sesión venció, el propio
+ * candado permite reentrar con la passkey sin perder el dashboard cacheado (§276).
+ */
+function candadoPuesto(): boolean {
+  return document.querySelector("[data-app-lock]") !== null;
 }

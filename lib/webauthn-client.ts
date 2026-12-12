@@ -17,6 +17,8 @@ export interface ResultadoBiometria {
   name?: string;
   /** La sesión venció del lado del servidor: hay que volver a ingresar. */
   sesionVencida?: boolean;
+  /** El usuario autenticado (lo usa el candado para no mezclar cachés). */
+  userId?: number;
   /**
    * No pudimos HABLAR con el servidor (red caída, o la app no responde detrás
    * del proxy): no es un problema de la biometría ni de la sesión.
@@ -231,13 +233,23 @@ export async function activarBiometria(): Promise<ResultadoBiometria> {
   }
 }
 
-/** Login sin escribir nada: el sistema operativo ofrece las passkeys del sitio. */
+/**
+ * Login sin escribir nada: el sistema operativo ofrece las passkeys del sitio.
+ *
+ * `desdeCandado`: lo usa el bloqueo de app cuando la sesión ya no existe. Ahí el
+ * servidor exige **verificación de usuario** (Face ID/huella/PIN), igual que el
+ * desbloqueo, porque detrás del candado hay datos en caché.
+ */
 export async function entrarConBiometria(
-  recordar: boolean
+  recordar: boolean,
+  opciones: { desdeCandado?: boolean } = {}
 ): Promise<ResultadoBiometria> {
+  const desdeCandado = opciones.desdeCandado === true;
   try {
     const resOpts = await fetch("/api/auth/webauthn/login/options", {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ desdeCandado }),
     });
     if (!resOpts.ok) {
       return { ok: false, error: "No se pudo iniciar el acceso con biometría" };
@@ -249,13 +261,16 @@ export async function entrarConBiometria(
     const res = await fetch("/api/auth/webauthn/login/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ response, recordar }),
+      body: JSON.stringify({ response, recordar, desdeCandado }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { ok: false, error: data.error ?? "No pudimos validar el acceso" };
     }
-    return { ok: true };
+    return {
+      ok: true,
+      userId: typeof data.userId === "number" ? data.userId : undefined,
+    };
   } catch (error) {
     return {
       ok: false,

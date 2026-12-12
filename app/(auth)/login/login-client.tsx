@@ -7,8 +7,12 @@ import { Eye, EyeOff, Fingerprint, Lock, Mail } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import Logo from "@/components/layout/logo";
 import { NO_REMEMBER, PENDING_CLEAR } from "@/lib/session-flags";
-import { limpiarDocumentosCache } from "@/lib/pwa";
+import {
+  limpiarDocumentosCache,
+  marcarArranqueInstantaneo,
+} from "@/lib/pwa";
 import { guardarUltimoEmail } from "@/lib/ultimo-email";
+import { guardarUsuarioDeCache } from "@/lib/usuario-dispositivo";
 import { useUltimoEmail } from "@/lib/use-cliente";
 import { entrarConBiometria, estadoBiometria } from "@/lib/webauthn-client";
 
@@ -147,6 +151,12 @@ export default function LoginClient({
       // El arranque instantáneo no debe mostrar documentos cacheados de otra
       // sesión/usuario de este dispositivo.
       await limpiarDocumentosCache();
+      if (resultado.userId !== undefined) {
+        guardarUsuarioDeCache(resultado.userId);
+      }
+      // Con passkey el candado biométrico protege la reapertura ⇒ se puede
+      // servir el dashboard cacheado al instante (aunque la sesión sea temporal).
+      marcarArranqueInstantaneo(true);
       router.push("/dashboard");
       router.refresh();
     } finally {
@@ -183,6 +193,13 @@ export default function LoginClient({
       // El arranque instantáneo no debe mostrar documentos cacheados de otra
       // sesión/usuario de este dispositivo.
       await limpiarDocumentosCache();
+      if (typeof data.userId === "number") {
+        guardarUsuarioDeCache(data.userId);
+      }
+      // El servidor resolvió si ESTE equipo tiene una passkey del usuario (el
+      // candado que protege la caché). Eso —y no "mantener la sesión"— es lo que
+      // habilita el arranque instantáneo.
+      marcarArranqueInstantaneo(data.bloqueoBiometrico === true);
       router.push("/dashboard");
       router.refresh();
     } catch {

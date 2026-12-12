@@ -62,26 +62,16 @@ export async function passkeyEnEsteDispositivo(): Promise<boolean> {
 }
 
 /**
- * ¿La sesión actual puede DESBLOQUEAR con biometría en ESTE dispositivo?
+ * ¿El usuario indicado tiene una passkey activa en ESTE dispositivo?
  *
- * Es el candado del bloqueo de app al reanudar desde segundo plano
- * (`components/auth/app-lock.tsx`, 2026-09-15): si el equipo NO tiene una
- * passkey propia del usuario logueado, bloquear sería dejarlo afuera (no
- * tendría con qué desbloquear), así que en ese caso el bloqueo no se arma.
+ * Se apoya en la cookie "pista" (httpOnly), que se escribe únicamente al
+ * registrar una passkey EN ESTE dispositivo o al entrar con ella.
  *
- * Más estricto que `passkeyEnEsteDispositivo()`: además de la pista (cookie
- * httpOnly que recuerda qué passkey usa este equipo) exige **sesión** y que la
- * credencial sea **del usuario logueado** y siga activa.
- *
- * ⚠️ Se llama desde el **layout raíz** (se pasa como prop a `AppLock`), así que
- * un fallo de la BD no puede tumbar el render de toda la app por una capa de
- * seguridad OPCIONAL: se falla "abierto" (sin bloqueo) y se loguea el error.
- * Sin sesión la consulta ni se hace (no hay riesgo para /login ni /register).
+ * ⚠️ Recibe el `userId` por parámetro (en vez de leerlo de la sesión) porque las
+ * rutas de login la necesitan **después** de `setAuthCookie`, cuando la cookie
+ * nueva todavía no está en el request.
  */
-export async function biometriaParaBloqueo(): Promise<boolean> {
-  const userId = await getSessionUserId();
-  if (!userId) return false;
-
+export async function biometriaParaUsuario(userId: number): Promise<boolean> {
   const pista = await leerPistaCredencial();
   if (!pista) return false;
 
@@ -103,4 +93,27 @@ export async function biometriaParaBloqueo(): Promise<boolean> {
     );
     return false;
   }
+}
+
+/**
+ * ¿La sesión actual puede DESBLOQUEAR con biometría en ESTE dispositivo?
+ *
+ * Es el candado del bloqueo de app al reanudar desde segundo plano
+ * (`components/auth/app-lock.tsx`, 2026-09-15): si el equipo NO tiene una
+ * passkey propia del usuario logueado, bloquear sería dejarlo afuera (no
+ * tendría con qué desbloquear), así que en ese caso el bloqueo no se arma.
+ *
+ * Más estricto que `passkeyEnEsteDispositivo()`: además de la pista (cookie
+ * httpOnly que recuerda qué passkey usa este equipo) exige **sesión** y que la
+ * credencial sea **del usuario logueado** y siga activa.
+ *
+ * ⚠️ Se llama desde el **layout raíz** (se pasa como prop a `AppLock`), así que
+ * un fallo de la BD no puede tumbar el render de toda la app por una capa de
+ * seguridad OPCIONAL: se falla "abierto" (sin bloqueo) y se loguea el error.
+ * Sin sesión la consulta ni se hace (no hay riesgo para /login ni /register).
+ */
+export async function biometriaParaBloqueo(): Promise<boolean> {
+  const userId = await getSessionUserId();
+  if (!userId) return false;
+  return biometriaParaUsuario(userId);
 }

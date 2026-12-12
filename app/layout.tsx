@@ -87,9 +87,10 @@ export default async function RootLayout({
   // app al reanudar desde segundo plano (components/auth/app-lock.tsx): sin una
   // passkey del usuario en ESTE equipo el bloqueo no se arma.
   const bloqueoBiometrico = await biometriaParaBloqueo();
-  // Una sesión persistente permite volver a abrir y usar la app sin volver a
-  // validar la biometría; el candado de app sigue aplicando a sesiones temporales.
-  const sesionPersistente = (await getSessionKind()) === "persistente";
+  // Cualquier sesión con passkey en este equipo se protege con biometría al
+  // abrir/reanudar (decisión 2026-12-12): la sesión persistente evita el login,
+  // pero no el candado. Sin passkey no se bloquea (no habría con qué desbloquear).
+  const tipoSesion = await getSessionKind();
 
   return (
     <html
@@ -140,12 +141,17 @@ export default async function RootLayout({
               app ya es la pantalla de bloqueo y no se ve ni un frame del
               dashboard mientras llega el resto del HTML (streaming). Mientras la
               app está desbloqueada no dibuja nada. */}
-          <AppLock habilitado={bloqueoBiometrico && !sesionPersistente} />
+          <AppLock habilitado={bloqueoBiometrico} />
           {/* PWA: registra el service worker (solo producción) y avisa cuando hay
               una versión nueva. También le pasa la política de arranque
-              instantáneo: solo con sesión persistente o candado biométrico,
-              para no mostrar datos de una sesión temporal que ya murió. */}
-          <SwRegister instantOpen={sesionPersistente || bloqueoBiometrico} />
+              instantáneo: **solo con candado biométrico** (una sesión persistente
+              sin passkey NO basta: al vencer la sesión se mostrarían datos
+              cacheados sin pedir nada). Sin sesión (`/login`, `/register`) NO se
+              manda nada, porque ahí no se puede saber si hay passkey y apagarla
+              borraría la apertura instantánea. */}
+          <SwRegister
+            instantOpen={tipoSesion === "none" ? null : bloqueoBiometrico}
+          />
           {children}
           <ToasterProvider />
         </ThemeProvider>

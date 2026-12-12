@@ -21,11 +21,15 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     response?: { id?: string };
     recordar?: boolean;
+    desdeCandado?: boolean;
   } | null;
   const credentialId = body?.response?.id;
   if (!body?.response || !credentialId) {
     return NextResponse.json({ error: "Respuesta inválida" }, { status: 400 });
   }
+  // Login disparado desde el candado: la biometría tiene que ser obligatoria
+  // (el usuario está pidiendo ver los datos de una sesión que ya no existe).
+  const desdeCandado = body.desdeCandado === true;
 
   const desafio = await leerDesafio();
   if (!desafio) {
@@ -61,7 +65,7 @@ export async function POST(request: Request) {
       expectedChallenge: desafio.challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      requireUserVerification: false,
+      requireUserVerification: desdeCandado,
       credential: {
         id: cred.credentialId,
         publicKey: Buffer.from(cred.publicKey, "base64url"),
@@ -86,7 +90,7 @@ export async function POST(request: Request) {
     // Este dispositivo queda "marcado" con esa credencial (login en un toque).
     await guardarPistaCredencial(cred.credentialId);
     await olvidarDesafio();
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, userId: cred.usuario.id });
   } catch (error) {
     const mensaje = error instanceof Error ? error.message : "Error desconocido";
     return NextResponse.json(

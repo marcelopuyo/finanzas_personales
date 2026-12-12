@@ -19,14 +19,27 @@ import { captureInstallPrompt } from "@/lib/pwa-install";
  *   el usuario decide el momento (no se corta un formulario a medio escribir).
  *   Si la ignora, igual entra al cerrar y reabrir la app.
  */
-export function SwRegister({ instantOpen = false }: { instantOpen?: boolean }) {
+export function SwRegister({
+  instantOpen = null,
+}: {
+  /**
+   * `true/false` = estado conocido (hay sesión); `null` = no avisar nada.
+   *
+   * El `null` es importante: en `/login` y `/register` **no hay sesión**, así que
+   * el servidor no puede saber si el dispositivo tiene passkey. Si ahí se mandara
+   * `false`, se apagaría la política y el próximo arranque perdería la caché.
+   */
+  instantOpen?: boolean | null;
+}) {
   /**
    * Le avisa al SW si este dispositivo puede servir documentos cacheados al
-   * instante (sesión persistente o candado biométrico). La decisión viene del
+   * instante (**solo con candado biométrico**: así el dashboard cacheado se ve
+   * siempre detrás de la biometría). La decisión viene del
    * servidor (root layout) y se repite tras cada `controllerchange`, así el
    * arranque en frío del **próximo** ingreso ya la conoce.
    */
   useEffect(() => {
+    if (instantOpen === null) return;
     if (!("serviceWorker" in navigator)) return;
     const enviar = () => {
       navigator.serviceWorker.controller?.postMessage({

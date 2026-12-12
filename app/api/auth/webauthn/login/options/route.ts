@@ -19,7 +19,15 @@ import {
  * sistema operativo muestra las passkeys del sitio sin escribir el email). No
  * revela si el usuario existe, así que es seguro que sea público.
  */
-export async function POST() {
+export async function POST(request: Request) {
+  // `desdeCandado`: el login se dispara desde el bloqueo de app (sesión vencida
+  // o inexistente). Ahí SÍ se exige verificación de usuario, igual que el
+  // desbloqueo, porque la app está mostrando datos cacheados detrás del candado.
+  const body = (await request.json().catch(() => null)) as {
+    desdeCandado?: boolean;
+  } | null;
+  const desdeCandado = body?.desdeCandado === true;
+
   const { rpID } = await getWebAuthnConfig();
 
   const pista = await leerPistaCredencial();
@@ -39,7 +47,7 @@ export async function POST() {
   const options = await generateAuthenticationOptions({
     rpID,
     allowCredentials,
-    userVerification: "preferred",
+    userVerification: desdeCandado ? "required" : "preferred",
   });
 
   await guardarDesafio(options.challenge);

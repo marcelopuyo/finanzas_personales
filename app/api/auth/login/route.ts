@@ -5,6 +5,7 @@ import {
   findUsuarioByEmail,
   usuarioToOut,
 } from "@/backend/src/queries/usuarios";
+import { biometriaParaUsuario } from "@/backend/src/queries/webauthn";
 
 export async function POST(req: Request) {
   try {
@@ -50,7 +51,16 @@ export async function POST(req: Request) {
     }
 
     await setAuthCookie(usuario.id, parsed.recordar ?? false);
-    return NextResponse.json({ ok: true, usuario: usuarioToOut(usuario) });
+    // El candado biométrico (y por lo tanto el arranque instantáneo) depende de
+    // que ESTE equipo tenga una passkey del usuario: se resuelve acá, cuando ya
+    // se sabe quién entró, para que el cliente pueda habilitar la caché.
+    const bloqueoBiometrico = await biometriaParaUsuario(usuario.id);
+    return NextResponse.json({
+      ok: true,
+      usuario: usuarioToOut(usuario),
+      userId: usuario.id,
+      bloqueoBiometrico,
+    });
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: (err as Error).message },

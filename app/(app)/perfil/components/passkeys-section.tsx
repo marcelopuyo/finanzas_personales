@@ -13,6 +13,8 @@ import type { CredencialWebauthnOut } from "@/backend/src/queries/webauthn";
 import { dateTimeToString } from "@/lib/utils";
 import { activarBiometria, estadoBiometria } from "@/lib/webauthn-client";
 import type { EstadoBiometria, MotivoBiometria } from "@/lib/webauthn-client";
+import { limpiarDocumentosCache } from "@/lib/pwa";
+import { DASHBOARD_CACHE_REFRESH_EVENT } from "@/lib/dashboard-cache";
 
 /**
  * Texto según el MOTIVO por el que no se puede usar biometría. "No disponible"
@@ -86,6 +88,11 @@ export function PasskeysSection({
       const resultado = await activarBiometria();
       if (resultado.ok) {
         toast.success("Listo: este dispositivo ya puede entrar con biometría");
+        // Los documentos cacheados se renderizaron SIN candado: si se sirvieran
+        // tal cual, el arranque instantáneo mostraría la app sin biometría. Se
+        // purgan (y se recachean con el candado ya activo).
+        await limpiarDocumentosCache();
+        window.dispatchEvent(new Event(DASHBOARD_CACHE_REFRESH_EVENT));
         router.refresh();
       } else {
         toast.error(resultado.error ?? "No se pudo activar la biometría");
@@ -102,6 +109,10 @@ export function PasskeysSection({
       await eliminarCredencialWebauthn(aRevocar.id);
       toast.success("Acceso revocado para ese dispositivo");
       setARevocar(null);
+      // El candado puede dejar de aplicar: los documentos cacheados con candado
+      // quedarían abriendo una pantalla que ya no se puede desbloquear.
+      await limpiarDocumentosCache();
+      window.dispatchEvent(new Event(DASHBOARD_CACHE_REFRESH_EVENT));
       router.refresh();
     } catch (error) {
       toast.error((error as Error).message);

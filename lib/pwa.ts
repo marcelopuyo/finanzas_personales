@@ -28,8 +28,8 @@ export const SW_MSG = {
   amIFromCache: "fp:am-i-from-cache",
   /**
    * Pestaña → SW: ¿se puede servir el documento cacheado al instante?
-   * Solo con sesión persistente o con candado biométrico (así no se muestran
-   * datos de una sesión temporal que ya murió al cerrar).
+   * Solo con **candado biométrico** (así el documento cacheado siempre se ve
+   * detrás de la biometría y no queda expuesto si la sesión venció).
    */
   setInstantOpen: "fp:set-instant-open",
   /** Pestaña → SW: guardá/refrescá el documento de esta ruta (cada ingreso). */
@@ -48,6 +48,20 @@ export const SW_MSG = {
   /** Pestaña → SW: el usuario aceptó la versión nueva (el SW deja de esperar). */
   skipWaiting: "fp:skip-waiting",
 } as const;
+
+/**
+ * Habilita/deshabilita el **arranque instantáneo** en este dispositivo (lo lee
+ * el SW antes de servir un documento). Se usa después del login: la pantalla de
+ * acceso renderiza con `instantOpen=false` y, sin este aviso, la política
+ * quedaría apagada hasta la próxima carga completa.
+ */
+export function marcarArranqueInstantaneo(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  navigator.serviceWorker?.controller?.postMessage({
+    type: SW_MSG.setInstantOpen,
+    enabled,
+  });
+}
 
 /**
  * Borra la caché de **DOCUMENTOS** (HTML de pantallas + política de arranque
