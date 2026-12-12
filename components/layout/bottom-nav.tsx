@@ -29,6 +29,7 @@ import {
 } from "@solar-icons/react/bold-duotone";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
+import { pedirPrimeraTarjetaInicio } from "@/lib/inicio-tabs";
 import { usePrefetchNav } from "@/components/ui/nav-progress";
 
 /**
@@ -273,7 +274,14 @@ export default function BottomNav() {
             prefetch
             aria-current={activo ? "page" : undefined}
             // Mueve el indicador ya mismo (el estado "real" sigue siendo la ruta).
-            onClick={() => moverIndicador(i)}
+            // En "Inicio" estando ya en Inicio el Link no navega: se le pide al
+            // carrusel que vuelva a la tarjeta de Balance (`lib/inicio-tabs.ts`).
+            onClick={() => {
+              moverIndicador(i);
+              if (t.href === "/dashboard" && ruta === "/dashboard") {
+                pedirPrimeraTarjetaInicio();
+              }
+            }}
             className="relative z-10 flex flex-1 items-center justify-center transition-colors"
           >
             {/* Este span es lo que se mide para el ancho del indicador. */}

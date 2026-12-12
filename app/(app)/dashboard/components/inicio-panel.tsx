@@ -18,6 +18,7 @@ import {
 import type { DashboardData } from "../dashboard-data";
 import { cn, numberToCurrency } from "@/lib/utils";
 import { setTopbarScrolled } from "@/lib/topbar-scroll";
+import { escucharPrimeraTarjetaInicio } from "@/lib/inicio-tabs";
 
 /**
  * **Pantalla Inicio** (`/dashboard`) — banda (hero) + carrusel de cuentas
@@ -520,6 +521,16 @@ export function InicioPanel({ data, historialesIniciales }: InicioPanelProps) {
       irASlide(i + 1);
     },
     [cuentas, irASlide]
+  );
+
+  /**
+   * Tocar **Inicio** en la barra inferior **estando ya en Inicio** no navega (es
+   * la misma ruta): la barra lo avisa por evento y el carrusel vuelve a la
+   * tarjeta de *Balance Actual* (pedido del usuario, 2026-12-11).
+   */
+  useEffect(
+    () => escucharPrimeraTarjetaInicio(() => irASlide(0)),
+    [irASlide]
   );
 
   /**

@@ -9,10 +9,11 @@ import type { AporteCuenta } from "../aportes-balance";
  * **Listado del aporte por cuenta** — el panel que se ve debajo del carrusel de
  * Inicio cuando la tarjeta en foco es la de **Balance Actual** (2026-10-03).
  *
- * Una fila por cuenta que **suma al balance**, con su **saldo** (en la moneda
- * predeterminada) y el **% que aporta**, ordenadas **de mayor a menor**. El punto
- * de color de cada fila es el **mismo del donut** de la tarjeta ⇒ el listado hace
- * de leyenda.
+ * Una fila por **cuenta** (aporte o no al total) con su **saldo** en la moneda
+ * predeterminada y el **% que aporta**: primero las que suman al balance, de
+ * **mayor a menor**, y al final las que no (rotuladas "No aporta"). El punto de
+ * color de cada fila es el **mismo de la barra** de la tarjeta ⇒ el listado hace
+ * de leyenda; las cuentas que no están en la barra van sin punto.
  *
  * Reusa el estilo del listado de resultados mensuales / movimientos: filas
  * multilínea en mobile y tabla desde `sm`, dentro del recuadro `bg-card`.
@@ -42,7 +43,11 @@ export function AporteCuentasLista({
         <span className="flex min-w-0 items-center gap-2">
           <span
             className="h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: row.original.color }}
+            style={
+              row.original.color
+                ? { backgroundColor: row.original.color }
+                : undefined
+            }
           />
           <span className="truncate text-card-foreground">
             {row.original.name}
@@ -71,7 +76,9 @@ export function AporteCuentasLista({
       meta: { align: "right" } as const,
       cell: ({ row }) => (
         <span className="tabular-nums text-subtitle">
-          {aporte(row.original.percent)}
+          {row.original.aportaAlBalance
+            ? aporte(row.original.percent)
+            : "No aporta"}
         </span>
       ),
     },
@@ -109,7 +116,10 @@ export function AporteCuentasLista({
                       ? () => onIrACuenta(id)
                       : undefined;
                   return (
-                    <li key={c.name} className="border-b border-border last:border-0">
+                    <li
+                      key={c.id ?? c.name}
+                      className="border-b border-border last:border-0"
+                    >
                       <button
                         type="button"
                         onClick={irA}
@@ -120,7 +130,9 @@ export function AporteCuentasLista({
                       >
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: c.color }}
+                          style={
+                            c.color ? { backgroundColor: c.color } : undefined
+                          }
                         />
                         <p className="min-w-0 flex-1 truncate text-[13px] font-medium leading-4.25 text-card-foreground">
                           {c.name}
@@ -137,7 +149,9 @@ export function AporteCuentasLista({
                             {monto(c.value)}
                           </p>
                           <p className="text-[11px] leading-3.5 tabular-nums text-subtitle">
-                            {aporte(c.percent)}
+                            {c.aportaAlBalance
+                              ? aporte(c.percent)
+                              : "No aporta"}
                           </p>
                         </div>
                       </button>

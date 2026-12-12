@@ -18,8 +18,10 @@ import type { AporteCuenta } from "../aportes-balance";
  * deslizar.
  *
  * ⚠️ Una barra al 100 % no puede representar aportes **negativos** (cuenta en
- * rojo): se pintan solo los positivos, **normalizados a su propia suma** para que
- * la barra siempre cierre. El listado de abajo sí muestra todas las cuentas.
+ * rojo): se pintan solo los positivos de las cuentas que aportan, **normalizados a
+ * su propia suma** para que la barra siempre cierre. El listado de abajo sí
+ * muestra todas las cuentas; las que no están en la barra van sin punto de color
+ * (`calcularAportes` les deja `color` en `undefined`).
  */
 export function AporteBarra({
   data,
@@ -29,7 +31,7 @@ export function AporteBarra({
   /** Alto reservado (el mismo de las otras tarjetas, para no mover la banda). */
   height?: number;
 }) {
-  const tramos = data.filter((d) => d.value > 0);
+  const tramos = data.filter((d) => d.aportaAlBalance && d.value > 0);
   const suma = tramos.reduce((acc, d) => acc + d.value, 0);
 
   if (!tramos.length) {
