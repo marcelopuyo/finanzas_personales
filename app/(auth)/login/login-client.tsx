@@ -7,6 +7,7 @@ import { Eye, EyeOff, Fingerprint, Lock, Mail } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import Logo from "@/components/layout/logo";
 import { NO_REMEMBER, PENDING_CLEAR } from "@/lib/session-flags";
+import { limpiarDocumentosCache } from "@/lib/pwa";
 import { guardarUltimoEmail } from "@/lib/ultimo-email";
 import { useUltimoEmail } from "@/lib/use-cliente";
 import { entrarConBiometria, estadoBiometria } from "@/lib/webauthn-client";
@@ -143,6 +144,9 @@ export default function LoginClient({
         sessionStorage.setItem(NO_REMEMBER, "1");
         sessionStorage.removeItem(PENDING_CLEAR);
       }
+      // El arranque instantáneo no debe mostrar documentos cacheados de otra
+      // sesión/usuario de este dispositivo.
+      await limpiarDocumentosCache();
       router.push("/dashboard");
       router.refresh();
     } finally {
@@ -176,6 +180,9 @@ export default function LoginClient({
         sessionStorage.setItem(NO_REMEMBER, "1");
         sessionStorage.removeItem(PENDING_CLEAR);
       }
+      // El arranque instantáneo no debe mostrar documentos cacheados de otra
+      // sesión/usuario de este dispositivo.
+      await limpiarDocumentosCache();
       router.push("/dashboard");
       router.refresh();
     } catch {

@@ -15,8 +15,11 @@
  * Estrategia (decisiones 2026-09-14):
  * - ESTÁTICOS (`/_next/static/**`, `/icons/**`) → cache-first. Los chunks llevan
  *   hash, así que nunca se sirven viejos.
- * - NAVEGACIONES (documentos) → network-first SIN timeout: si la red responde,
- *   siempre se ven datos frescos; la caché entra solo cuando la red falla.
+ * - NAVEGACIONES (documentos) → **stale-while-revalidate** cuando la app habilitó
+ *   el "arranque instantáneo" (`fp:set-instant-open`: sesión persistente o candado
+ *   biométrico): se sirve el documento cacheado al instante y se revalida en
+ *   segundo plano. Sin ese permiso, network-first SIN timeout (la caché entra
+ *   solo cuando la red falla), como antes.
  * - `/api/**` y POST (Server Actions) → red siempre, nunca caché.
  * - Al abrir una sección principal se guardan sus cuatro documentos; luego se
  *   revalidan únicamente después de una escritura local o al desbloquear.
@@ -34,6 +37,10 @@ const CACHE_PREFIX = "fp-";
 const ASSET_CACHE = `${CACHE_PREFIX}assets`;
 const DATA_CACHE = `${CACHE_PREFIX}data`;
 const META_CACHE = `${CACHE_PREFIX}meta`;
+/** Política de "arranque instantáneo" (sobrevive a los deploys). */
+const POLICY_CACHE = `${CACHE_PREFIX}policy`;
+/** Clave interna (en POLICY_CACHE) con `"1"`/`"0"`. */
+const INSTANT_OPEN_KEY = "/__fp-instant-open__";
 /** Clave interna (dentro de META_CACHE) con el buildId ya sincronizado. */
 const BUILD_KEY = "/__fp-build__";
 /** BuildId que publica el deploy. */
@@ -84,13 +91,16 @@ const MSG_CACHE_ROUTE = "fp:cache-route";
 const MSG_BUILD = "fp:build";
 const MSG_CLEAR_ALL_CACHES = "fp:clear-all-caches";
 const MSG_SKIP_WAITING = "fp:skip-waiting";
+const MSG_SET_INSTANT_OPEN = "fp:set-instant-open";
+const MSG_CLEAR_DOCUMENTS = "fp:clear-documents";
 
 /**
- * clientIds a los que se les sirvió el DOCUMENTO desde la caché. La app lo
- * consulta al montar para mostrar el banner "sin conexión" (el aviso por
- * `navigator.onLine` no alcanza: hay redes lentas que sí fallan al navegar).
+ * clientIds a los que se les sirvió el DOCUMENTO desde la caché.
+ * Valor: `true` = servido al instante mientras se revalida (SWR);
+ * `false` = fallback real sin conexión. La app pregunta al montar
+ * (`MSG_AM_I_FROM_CACHE`) para revalidar en silencio solo en el primer caso.
  */
-const servedFromCache = new Set();
+const servedFromCache = new Map();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Ciclo de vida
@@ -109,7 +119,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       // Borrar las cachés de versiones anteriores (solo las de esta app).
-      const keep = [ASSET_CACHE, DATA_CACHE, META_CACHE];
+      const keep = [ASSET_CACHE, DATA_CACHE, META_CACHE, POLICY_CACHE];
       const keys = await caches.keys();
       await Promise.all(
         keys
@@ -261,9 +271,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navegaciones (documentos) → network-first con fallback a caché y a /offline.
+  // Navegaciones (documentos) → SWR si la app lo habilitó; si no, network-first
+  // con fallback a caché y a /offline.
   if (request.mode === "navigate") {
-    event.respondWith(documentFromNetwork(event, request));
+    event.respondWith(documentoConCacheInstantanea(event, request));
   }
 
   // Los payloads RSC de las navegaciones de cliente (`?_rsc=`) NO se cachean a
@@ -307,25 +318,104 @@ async function cacheFirst(event, request) {
   return response;
 }
 
+/** ¿El "arranque instantáneo" está habilitado en este dispositivo? */
+async function instantOpenHabilitado() {
+  try {
+    const policy = await caches.open(POLICY_CACHE);
+    const guardado = await policy.match(INSTANT_OPEN_KEY);
+    return guardado ? (await guardado.text()) === "1" : false;
+  } catch {
+    return false;
+  }
+}
+
+/** Guarda/actualiza la política de arranque instantáneo. */
+async function setInstantOpen(enabled) {
+  try {
+    const policy = await caches.open(POLICY_CACHE);
+    await policy.put(INSTANT_OPEN_KEY, new Response(enabled ? "1" : "0"));
+  } catch {
+    /* si falla, se sigue con network-first (la política por defecto es "no") */
+  }
+}
+
+/** Fetch del documento + guardado en caché. `null` si no hubo respuesta. */
+async function fetchDocumentoYGuardar(request) {
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    return null;
+  }
+  if (response.ok && response.type === "basic" && !response.redirected) {
+    try {
+      // Un fallo al guardar NO debe tumbar la navegación: igual se sirve la red.
+      await storeDocument(request, response.clone());
+    } catch {
+      /* se reintenta en la próxima navegación */
+    }
+  }
+  return response;
+}
+
 /**
- * Network-first SIN timeout para documentos: la red manda; la caché solo entra
- * cuando el fetch falla (sin conexión o red caída).
+ * Navegación de documento.
+ *
+ * **Con arranque instantáneo habilitado** (sesión persistente o candado
+ * biométrico): devuelve YA el documento cacheado y deja corriendo el fetch real
+ * (`event.waitUntil`) para refrescar `fp-data`. La página recibe `stale: true` y
+ * pide el RSC actualizado en silencio (sin banner ni skeleton).
+ *
+ * **Sin ese permiso** (o sin documento cacheado): network-first SIN timeout como
+ * siempre, con fallback a caché y a /offline.
  */
-async function documentFromNetwork(event, request) {
+function documentoConCacheInstantanea(event, request) {
   const clientId = event.resultingClientId || event.clientId;
 
-  try {
-    const response = await fetch(request);
-    if (response.ok && response.type === "basic" && !response.redirected) {
-      event.waitUntil(storeDocument(request, response.clone()));
-      servedFromCache.delete(clientId);
+  /**
+   * La red arranca apenas se decide si hay documento cacheado. ⚠️ **No** puede
+   * arrancar antes: el guardado en segundo plano pisaría `fp-data` y
+   * `readDocument` devolvería la respuesta NUEVA en vez de la vieja (medido con
+   * un harness: el "documento cacheado" salía ya revalidado).
+   *
+   * `waitUntil` se registra de forma sincrónica con una promesa "disparador"
+   * para que el SW viva hasta terminar de guardar, aunque la red se inicie
+   * después de leer la caché.
+   */
+  let arrancarRed;
+  const red = new Promise((resolve) => {
+    arrancarRed = resolve;
+  }).then(() => fetchDocumentoYGuardar(request));
+  event.waitUntil(red.then(() => {}).catch(() => {}));
+
+  return (async () => {
+    let cached;
+    try {
+      if (await instantOpenHabilitado()) cached = await readDocument(request);
+    } catch {
+      /* sin caché legible: se resuelve por red */
     }
-    return response;
-  } catch {
-    const cached = await readDocument(request);
+    arrancarRed();
+
     if (cached) {
-      servedFromCache.add(clientId);
-      notifyFromCache(clientId);
+      servedFromCache.set(clientId, true);
+      notifyFromCache(clientId, true);
+      return cached;
+    }
+
+    const response = await red;
+    if (response) {
+      servedFromCache.delete(clientId);
+      return response;
+    }
+
+    // Sin red: la caché sigue disponible como modo lectura offline aunque el
+    // arranque instantáneo no esté permitido (esa política solo evita mostrar
+    // datos de una sesión temporal ya cerrada cuando SÍ hay red).
+    cached = await readDocument(request);
+    if (cached) {
+      servedFromCache.set(clientId, false);
+      notifyFromCache(clientId, false);
       return cached;
     }
 
@@ -353,15 +443,23 @@ async function documentFromNetwork(event, request) {
       `${OFFLINE_URL}?from=${encodeURIComponent(target)}`,
       302
     );
-  }
+  })();
 }
 
-/** Avisa a UNA pestaña que su documento vino de la caché. */
-async function notifyFromCache(clientId) {
+/**
+ * Avisa a UNA pestaña que su documento vino de la caché.
+ * `stale: true` = servido al instante mientras la red se revalida en segundo
+ * plano (el cliente refresca los datos en silencio); `false` = fallback offline.
+ */
+async function notifyFromCache(clientId, stale) {
   if (!clientId) return;
   try {
     const client = await self.clients.get(clientId);
-    client?.postMessage({ type: MSG_SERVED_FROM_CACHE, value: true });
+    client?.postMessage({
+      type: MSG_SERVED_FROM_CACHE,
+      value: true,
+      stale: Boolean(stale),
+    });
   } catch {
     /* la pestaña ya no existe */
   }
@@ -504,6 +602,12 @@ self.addEventListener("message", (event) => {
     return;
   }
 
+  // La app avisa si este dispositivo puede arrancar desde la caché al instante.
+  if (data.type === MSG_SET_INSTANT_OPEN) {
+    event.waitUntil(setInstantOpen(data.enabled === true));
+    return;
+  }
+
   // La app avisa su BUILD (más fresco y confiable que `/version.json`: es el que
   // realmente está corriendo). Si cambió, se descartan los documentos viejos.
   if (data.type === MSG_BUILD) {
@@ -518,15 +622,34 @@ self.addEventListener("message", (event) => {
     return;
   }
 
-  // ¿Este documento vino de la caché? (lo pregunta el banner al montar).
+  // Login exitoso: fuera SOLO los documentos (y la política de arranque
+  // instantáneo). Así nunca se sirven pantallas cacheadas de otro usuario.
+  if (data.type === MSG_CLEAR_DOCUMENTS) {
+    event.waitUntil(clearDocuments());
+    return;
+  }
+
+  // ¿Este documento vino de la caché? Lo pregunta el cliente al montar para
+  // saber si tiene que revalidar en silencio (solo cuando `stale` es true).
   if (data.type === MSG_AM_I_FROM_CACHE) {
     const client = event.source;
     client?.postMessage({
       type: MSG_SERVED_FROM_CACHE,
       value: servedFromCache.has(client.id),
+      stale: servedFromCache.get(client.id) === true,
     });
   }
 });
+
+/** Borra SOLO documentos cacheados + política (se usa al iniciar sesión). */
+async function clearDocuments() {
+  await Promise.all([
+    caches.delete(DATA_CACHE),
+    caches.delete(META_CACHE),
+    caches.delete(POLICY_CACHE),
+  ]);
+  servedFromCache.clear();
+}
 
 /** Borra TODO el caché de la app y deja lista la base del modo offline. */
 async function clearAllCaches() {

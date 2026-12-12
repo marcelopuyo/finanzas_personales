@@ -142,8 +142,10 @@ export default async function RootLayout({
               app está desbloqueada no dibuja nada. */}
           <AppLock habilitado={bloqueoBiometrico && !sesionPersistente} />
           {/* PWA: registra el service worker (solo producción) y avisa cuando hay
-              una versión nueva. No dibuja nada. */}
-          <SwRegister />
+              una versión nueva. También le pasa la política de arranque
+              instantáneo: solo con sesión persistente o candado biométrico,
+              para no mostrar datos de una sesión temporal que ya murió. */}
+          <SwRegister instantOpen={sesionPersistente || bloqueoBiometrico} />
           {children}
           <ToasterProvider />
         </ThemeProvider>

@@ -17,19 +17,60 @@ export const PWA_SW_URL = "/sw.js";
 
 /** Mensajes cliente ↔ service worker (mismos valores que en `public/sw.js`). */
 export const SW_MSG = {
-  /** SW → pestañas: el documento servido vino de la caché (no hubo red). */
+  /**
+   * SW → pestañas: el documento servido vino de la caché. `stale: true` = se
+   * sirvió **al instante** mientras la red se revalida en segundo plano (el
+   * cliente pide el RSC actualizado sin mostrar nada); `stale: false` = fallback
+   * real sin conexión.
+   */
   servedFromCache: "fp:served-from-cache",
   /** Pestaña → SW: "¿este documento me lo serviste de la caché?". */
   amIFromCache: "fp:am-i-from-cache",
+  /**
+   * Pestaña → SW: ¿se puede servir el documento cacheado al instante?
+   * Solo con sesión persistente o con candado biométrico (así no se muestran
+   * datos de una sesión temporal que ya murió al cerrar).
+   */
+  setInstantOpen: "fp:set-instant-open",
   /** Pestaña → SW: guardá/refrescá el documento de esta ruta (cada ingreso). */
   cacheRoute: "fp:cache-route",
   /** Pestaña → SW: el build que está corriendo la app (invalida caché si cambió). */
   build: "fp:build",
   /** Pestaña → SW: borrar TODO el caché (logout explícito). */
   clearAllCaches: "fp:clear-all-caches",
+  /**
+   * Pestaña → SW: borrar SOLO los documentos cacheados (y la política de
+   * arranque instantáneo), sin tocar los assets. Se usa al **iniciar sesión**,
+   * para que el arranque instantáneo nunca muestre pantallas cacheadas de otro
+   * usuario (o de una sesión anterior) en este dispositivo.
+   */
+  clearDocuments: "fp:clear-documents",
   /** Pestaña → SW: el usuario aceptó la versión nueva (el SW deja de esperar). */
   skipWaiting: "fp:skip-waiting",
 } as const;
+
+/**
+ * Borra la caché de **DOCUMENTOS** (HTML de pantallas + política de arranque
+ * instantáneo) sin tocar los estáticos. Se llama al **iniciar sesión**: el
+ * arranque instantáneo no debe poder mostrar pantallas de otro usuario que haya
+ * usado el dispositivo antes.
+ */
+export async function limpiarDocumentosCache(): Promise<void> {
+  if (typeof window === "undefined") return;
+  invalidarHistoriales();
+  try {
+    if (typeof caches !== "undefined") {
+      await Promise.all(
+        ["fp-data", "fp-meta", "fp-policy"].map((nombre) => caches.delete(nombre))
+      );
+    }
+  } catch {
+    /* la limpieza nunca debe romper el login */
+  }
+  navigator.serviceWorker?.controller?.postMessage({
+    type: SW_MSG.clearDocuments,
+  });
+}
 
 /** ¿La app corre INSTALADA (standalone) en vez de en una pestaña del navegador? */
 export function isStandalone(): boolean {

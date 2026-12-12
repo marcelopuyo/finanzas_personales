@@ -1,18 +1,16 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { WifiOff } from "lucide-react";
-import { SW_MSG } from "@/lib/pwa";
 
 /**
  * Banner "sin conexión" (PWA).
  *
- * Se muestra cuando la app está mostrando contenido guardado en vez de datos del
- * servidor. Dos señales, porque ninguna alcanza sola:
- * 1. `navigator.onLine` + eventos `online`/`offline` → red caída de plano.
- * 2. Mensaje del service worker → el DOCUMENTO que estás viendo se sirvió de la
- *    caché (red presente pero caída/lenta: `navigator.onLine` diría que sí hay
- *    conexión y el usuario creería que los montos son los actuales).
+ * Desde el **arranque instantáneo** (2026-12-11), el service worker puede servir
+ * el documento desde la caché **estando online** para que la app abra al
+ * instante: ese caso se revalida en silencio (`revalidacion-silenciosa.tsx`) y
+ * **no muestra ningún aviso**. El banner queda reservado para cuando la app está
+ * **realmente sin conexión**: `navigator.onLine === false`.
  *
  * Es un aviso PASIVO: no bloquea acciones (offline las escrituras fallan y el
  * error lo reporta el flujo normal de formularios).
@@ -41,48 +39,7 @@ export function OfflineNotice() {
     getOnlineSnapshot,
     getServerOnlineSnapshot
   );
-  const [fromCache, setFromCache] = useState(false);
-
-  // ¿Este documento lo sirvió el SW desde la caché?
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; value?: boolean } | undefined;
-      if (data?.type === SW_MSG.servedFromCache) setFromCache(data.value === true);
-    };
-    const onOnline = () => setFromCache(false);
-
-    const sw = navigator.serviceWorker;
-    sw?.addEventListener("message", onMessage);
-    window.addEventListener("online", onOnline);
-    // El SW responde por el mismo canal (no se puede preguntar antes de montar:
-    // el mensaje del SW llega mientras la página todavía está cargando).
-    sw?.controller?.postMessage({ type: SW_MSG.amIFromCache });
-
-    return () => {
-      sw?.removeEventListener("message", onMessage);
-      window.removeEventListener("online", onOnline);
-    };
-  }, []);
-
-  const offline = !online || fromCache;
-
-  // Mientras el aviso está visible, sondear: hay redes (cautivas) donde el
-  // evento `online` no llega nunca y el banner quedaría pegado.
-  useEffect(() => {
-    if (!offline) return;
-    const id = window.setInterval(async () => {
-      try {
-        const response = await fetch("/manifest.webmanifest", {
-          method: "HEAD",
-          cache: "no-store",
-        });
-        if (response.ok) setFromCache(false);
-      } catch {
-        /* sigue sin conexión */
-      }
-    }, 15000);
-    return () => window.clearInterval(id);
-  }, [offline]);
+  const offline = !online;
 
   if (!offline) return null;
 

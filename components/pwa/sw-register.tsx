@@ -19,7 +19,27 @@ import { captureInstallPrompt } from "@/lib/pwa-install";
  *   el usuario decide el momento (no se corta un formulario a medio escribir).
  *   Si la ignora, igual entra al cerrar y reabrir la app.
  */
-export function SwRegister() {
+export function SwRegister({ instantOpen = false }: { instantOpen?: boolean }) {
+  /**
+   * Le avisa al SW si este dispositivo puede servir documentos cacheados al
+   * instante (sesión persistente o candado biométrico). La decisión viene del
+   * servidor (root layout) y se repite tras cada `controllerchange`, así el
+   * arranque en frío del **próximo** ingreso ya la conoce.
+   */
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const enviar = () => {
+      navigator.serviceWorker.controller?.postMessage({
+        type: SW_MSG.setInstantOpen,
+        enabled: instantOpen,
+      });
+    };
+    enviar();
+    navigator.serviceWorker.addEventListener("controllerchange", enviar);
+    return () =>
+      navigator.serviceWorker.removeEventListener("controllerchange", enviar);
+  }, [instantOpen]);
+
   useEffect(() => {
     // Captura global del prompt de instalación (el botón vive en Perfil).
     captureInstallPrompt();
