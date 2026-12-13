@@ -345,6 +345,21 @@ export function GastosClient({
     </p>
   );
 
+  /**
+   * Monto **original** del gasto: solo existe cuando el pago se hizo desde una
+   * cuenta cuya moneda NO es la predeterminada del usuario (`monto` ya está
+   * convertido a la predeterminada). En ese caso el detalle muestra las dos.
+   */
+  const montoOriginal =
+    detalle?.montoMonedaCuenta != null &&
+    detalle.monedaCuentaISO &&
+    detalle.monedaCuentaISO !== monedaISO
+      ? {
+          monto: Number(detalle.montoMonedaCuenta),
+          monedaISO: detalle.monedaCuentaISO,
+        }
+      : null;
+
   return (
     <div className={embebido ? undefined : "mx-auto max-w-5xl pb-8 pt-4 lg:pt-0"}>
       {/* Encabezado: volver (único punto de entrada: el Detalle de Gastos).
@@ -483,6 +498,21 @@ export function GastosClient({
                 {numberToCurrency(Number(detalle.monto), monedaISO)}
               </span>
             </div>
+            {/* El pago se hizo en otra moneda: además del importe convertido se
+                muestra el monto ORIGINAL tal como salió de la cuenta. */}
+            {montoOriginal && (
+              <div className="flex justify-between gap-3">
+                <span className="shrink-0 text-subtitle">
+                  Monto original
+                </span>
+                <span className="text-right text-card-foreground">
+                  {numberToCurrency(
+                    montoOriginal.monto,
+                    montoOriginal.monedaISO
+                  )}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between gap-3">
               <span className="shrink-0 text-subtitle">Fecha</span>
               <span className="text-right text-card-foreground">

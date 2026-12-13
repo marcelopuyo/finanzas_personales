@@ -25,6 +25,17 @@ export interface GastoOut {
   categoria: { nombre: string } | null;
   /** Cuenta con la que se pagó el gasto (desde el Movimiento). */
   cuenta: string | null;
+  /**
+   * ISO de la moneda de esa cuenta (`null` sin pago o sin moneda). La UI lo
+   * compara con la moneda predeterminada del usuario: si difieren, muestra el
+   * **monto original** del pago junto al convertido (`monto`).
+   */
+  monedaCuentaISO: string | null;
+  /**
+   * Monto del pago real en la moneda de la cuenta (`montoCuentaMonedaOrigen`),
+   * **sin convertir**. `null` si el gasto no tiene pago registrado.
+   */
+  montoMonedaCuenta: number | null;
 }
 
 // ============================================================
@@ -64,33 +75,80 @@ function mapGasto(r: Gasto): GastoOut {
     isPeriodico: r.isPeriodico,
     categoria: r.categoria ? { nombre: r.categoria.nombre } : null,
     cuenta: null,
+    monedaCuentaISO: null,
+    montoMonedaCuenta: null,
   };
 }
 
+/** Pago del gasto: la cuenta que lo pagó y el monto en la moneda de esa cuenta. */
+interface PagoCuentaOut {
+  cuenta: string;
+  /** ISO de la moneda de la cuenta; `null` si los pagos mezclan monedas. */
+  monedaISO: string | null;
+  /** Total pagado en la moneda de la cuenta; `null` si mezclan monedas. */
+  monto: number | null;
+}
+
 /**
- * Resuelve la cuenta con la que se pagó cada gasto en una sola consulta.
- * Devuelve un mapa idGasto → nombreCuenta.
+ * Resuelve la cuenta con la que se pagó cada gasto —y lo pagado en la moneda de
+ * esa cuenta— en una sola consulta. Devuelve un mapa idGasto → pago.
+ *
+ * El **nombre** de la cuenta sigue el criterio anterior (queda el último
+ * movimiento que devuelve la consulta). El **monto en moneda de la cuenta** se
+ * suma sobre todos los pagos, pero solo se expone si TODOS están en la MISMA
+ * moneda: si el gasto se pagó desde cuentas de monedas distintas no hay un
+ * "monto original" único que mostrar (queda `null`).
  */
 async function resolveCuentas(
   ds: Awaited<ReturnType<typeof getDb>>,
   gastoIds: string[]
-): Promise<Map<string, string>> {
+): Promise<Map<string, PagoCuentaOut>> {
   if (gastoIds.length === 0) return new Map();
   const movimientos = await ds.getRepository(Movimiento).find({
     where: { gasto: { id: In(gastoIds) }, eliminado: false },
-    relations: { cuenta: true, gasto: true },
+    relations: { cuenta: { moneda: true }, gasto: true },
   });
-  const map = new Map<string, string>();
+  // Acumulador por gasto: nombre de la última cuenta, monedas vistas y total.
+  const acumulado = new Map<
+    string,
+    { cuenta: string; monedas: Set<string>; monto: number }
+  >();
   for (const mov of movimientos) {
-    if (mov.gasto?.id && mov.cuenta?.nombre) {
-      map.set(mov.gasto.id, mov.cuenta.nombre);
-    }
+    if (!mov.gasto?.id || !mov.cuenta?.nombre) continue;
+    const previo = acumulado.get(mov.gasto.id);
+    const monedas = previo?.monedas ?? new Set<string>();
+    monedas.add(mov.cuenta.moneda?.codigoISO ?? "");
+    acumulado.set(mov.gasto.id, {
+      cuenta: mov.cuenta.nombre,
+      monedas,
+      monto: (previo?.monto ?? 0) + Number(mov.montoCuentaMonedaOrigen),
+    });
+  }
+  const map = new Map<string, PagoCuentaOut>();
+  for (const [gastoId, pago] of acumulado) {
+    // Exactamente una moneda conocida ⇒ el total está en esa moneda.
+    const [monedaISO] = pago.monedas;
+    const unica = pago.monedas.size === 1 && monedaISO !== "";
+    map.set(gastoId, {
+      cuenta: pago.cuenta,
+      monedaISO: unica ? monedaISO : null,
+      monto: unica ? pago.monto : null,
+    });
   }
   return map;
 }
 
-function withCuenta(row: GastoOut, cuentaMap: Map<string, string>): GastoOut {
-  return { ...row, cuenta: cuentaMap.get(row.id) ?? null };
+function withCuenta(
+  row: GastoOut,
+  cuentaMap: Map<string, PagoCuentaOut>
+): GastoOut {
+  const pago = cuentaMap.get(row.id);
+  return {
+    ...row,
+    cuenta: pago?.cuenta ?? null,
+    monedaCuentaISO: pago?.monedaISO ?? null,
+    montoMonedaCuenta: pago?.monto ?? null,
+  };
 }
 
 export async function getAllGastos(): Promise<GastoOut[]> {
