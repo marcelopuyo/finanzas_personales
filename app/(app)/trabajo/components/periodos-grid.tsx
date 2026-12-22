@@ -84,6 +84,28 @@ function hora(decimal: number | null): string {
   return decimalToTime(decimal);
 }
 
+/** Horas decimales de una jornada: convierte `HH.MM` (17.3 = 17:30) con la
+ *  misma fórmula que `calcularMontoJornada` del backend. */
+function horasDeJornada(i: ItemPendienteOut): number {
+  if (i.horaDesde == null || i.horaHasta == null) return 0;
+  const aDecimal = (v: number) =>
+    ((v - Math.trunc(v)) * 100) / 60 + Math.trunc(v);
+  return Math.max(0, aDecimal(i.horaHasta) - aDecimal(i.horaDesde));
+}
+
+/** Total de horas decimales del grupo: jornadas + horas informadas de tareas. */
+function totalHoras(lista: ItemPendienteOut[]): number {
+  return lista.reduce(
+    (acc, i) => acc + (i.tipo === "jornada" ? horasDeJornada(i) : i.horas ?? 0),
+    0
+  );
+}
+
+/** Horas decimales a etiqueta: "22,5 h" (máx. 2 decimales). */
+function etiquetaHoras(horas: number): string {
+  return `${horas.toLocaleString("es-AR", { maximumFractionDigits: 2 })} h`;
+}
+
 /** Detalle de un ítem: horas de la jornada o descripción/horas de la tarea. */
 function detalleItem(i: ItemPendienteOut): string {
   if (i.tipo === "jornada") {
@@ -399,13 +421,16 @@ export function PeriodosGrid({
     }
     for (const p of partes) {
       const fechas = p.items.map((i) => i.fecha).sort();
+      const horas = totalHoras(p.items);
       filasPendientes.push({
         tipo: "pendiente",
         key: `p:${r.trabajo}:${p.orden}`,
         titulo: r.trabajo,
         fecha: p.fecha,
         orden: p.orden,
-        subtitulo: `${conteo(p.items)} · ${rangoPendiente(fechas)}`,
+        subtitulo: `${conteo(p.items)} · ${rangoPendiente(fechas)}${
+          horas > 0 ? ` · ${etiquetaHoras(horas)}` : ""
+        }`,
         monto: p.items.reduce((acc, i) => acc + (i.monto || 0), 0),
         // La fecha más reciente del grupo ordena a los pendientes entre sí.
         refFecha: fechas[fechas.length - 1],
