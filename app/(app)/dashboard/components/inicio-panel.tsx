@@ -242,8 +242,8 @@ export function InicioPanel({ data, historialesIniciales }: InicioPanelProps) {
     [data.cuentas]
   );
   /**
-   * **Aporte de cada cuenta al Balance Actual** (ordenado de mayor a menor):
-   * alimenta la **dona** de la tarjeta 0 y su **listado** de abajo.
+   * **Aporte de cada cuenta al Balance Actual** (en el mismo orden del CRUD de
+   * cuentas): alimenta la **barra** de la tarjeta 0 y su **listado** de abajo.
    */
   const aportes = useMemo(() => calcularAportes(data.cuentas), [data.cuentas]);
   const [foco, setFoco] = useState(0);

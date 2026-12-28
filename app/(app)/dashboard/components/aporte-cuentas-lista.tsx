@@ -10,8 +10,9 @@ import type { AporteCuenta } from "../aportes-balance";
  * Inicio cuando la tarjeta en foco es la de **Balance Actual** (2026-10-03).
  *
  * Una fila por **cuenta** (aporte o no al total) con su **saldo en la moneda de
- * esa cuenta** (2026-12-11) y el **% que aporta**: primero las que suman al
- * balance, de **mayor a menor**, y al final las que no (rotuladas "No aporta").
+ * esa cuenta** (2026-12-11) y el **% que aporta**, en el **mismo orden del CRUD
+ * de cuentas** (`orden`, id — 2026-12-28, pedido del usuario). Las que no
+ * aportan quedan en su lugar y rotuladas "No aporta".
  * El punto de color de cada fila es el **mismo de la barra** de la tarjeta ⇒ el
  * listado hace de leyenda; las cuentas que no están en la barra van sin punto.
  *
