@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LineChart,
   Line,
@@ -18,6 +18,11 @@ import {
   useYAxisScale,
 } from "recharts";
 import { ChartTooltip, type SerieTooltip } from "./chart-tooltip";
+import {
+  CapturaActivaEnLinea,
+  ChipsEnLinea,
+  reservaEnLinea,
+} from "./tooltip-en-linea";
 import { useHideTooltipOnTouch } from "./use-hide-tooltip-on-touch";
 import { mesAnioCorto } from "@/lib/mes-etiqueta";
 import { cn } from "@/lib/utils";
@@ -134,6 +139,15 @@ interface EvolutionChartProps {
    * los badges de meses consecutivos no se toquen.
    */
   valoresPorMes?: boolean;
+  /**
+   * **Tooltip en línea** (2026-12-27, Histórico de Ingresos): en vez del
+   * recuadro flotante, la info se reparte **arriba y abajo** de una línea
+   * vertical en dos chips centrados sobre ella (ver `tooltip-en-linea.tsx`).
+   * Reserva espacio arriba/abajo dentro del SVG, así que conviene pasar un
+   * `height` un poco mayor (340). Por defecto queda seleccionado el último mes
+   * y el hover/tap mueve la línea; al salir vuelve al último.
+   */
+  tooltipEnLinea?: boolean;
 }
 
 /** Ancho del carril del **eje Y fijo** (los rótulos tipo `-250000` entran justos). */
@@ -402,7 +416,28 @@ export function EvolutionChart({
   anchoEjeY = ANCHO_EJE_Y,
   tamanoEjeY = 12,
   valoresPorMes = false,
+  tooltipEnLinea = false,
 }: EvolutionChartProps) {
+  /** Mes seleccionado por hover/tap para el tooltip en línea (`null` ⇒ último). */
+  const [seleccionEnLinea, setSeleccionEnLinea] = useState<string | null>(null);
+  /** Tooltip en línea activo (no aplica con `valoresPorMes`). */
+  const tooltipEnLineaActivo = tooltipEnLinea && !valoresPorMes;
+  /**
+   * Respiro arriba/abajo reservado para los chips (mismo en los DOS charts):
+   * una-serie en Gastos/Resultados y versión chica en modo mínimo (Inicio).
+   */
+  const reservaChips = reservaEnLinea(
+    1 + (seriesSecundarias?.length ?? 0),
+    minimo
+  );
+  const margenGrafico = tooltipEnLineaActivo
+    ? {
+        top: reservaChips.arriba,
+        right: 0,
+        bottom: reservaChips.abajo,
+        left: 0,
+      }
+    : undefined;
   /** Wrapper: con `sinRecuadro` queda transparente (banda de Inicio). */
   const caja = sinRecuadro
     ? className
@@ -495,7 +530,13 @@ export function EvolutionChart({
         hide={minimo}
         // En el scroll el alto del eje X se FIJA igual en los dos gráficos: si no,
         // las áreas de dibujo no coinciden y las líneas no caen sobre la grilla.
-        height={conScroll ? ALTO_EJE_X : undefined}
+        // Con tooltip en línea también se fija (salvo en modo mínimo, que no
+        // tiene eje): el chip de abajo se ubica justo debajo de los rótulos.
+        height={
+          conScroll || (tooltipEnLineaActivo && !minimo)
+            ? ALTO_EJE_X
+            : undefined
+        }
         // 📆 Año a **2 dígitos** en los rótulos (`sep-2026` ⇒ `sep-26`, 2026-10-10):
         // con 15 meses el año completo se come el ancho de las columnas. Las
         // etiquetas que no son `mes-aaaa` (fechas ISO de las series diarias) pasan
@@ -511,8 +552,13 @@ export function EvolutionChart({
         interval={conScroll ? 0 : undefined}
         // Con `valoresPorMes` se deja aire a los lados: el badge del primer y del
         // último mes miden ~31 px y, sin padding, quedaban pegados al borde del
-        // área de dibujo (se veían cortados, 2026-10-31).
-        padding={valoresPorMes ? { left: 16, right: 16 } : undefined}
+        // área de dibujo (se veían cortados, 2026-10-31). Con el tooltip en línea
+        // también: el rótulo del mes en dos líneas no debe cortarse en los bordes.
+        padding={
+          valoresPorMes || (tooltipEnLineaActivo && !minimo)
+            ? { left: 16, right: 16 }
+            : undefined
+        }
         axisLine={false}
         tickLine={false}
       />
@@ -531,10 +577,20 @@ export function EvolutionChart({
         <YAxis hide />
       )}
       {/* Con `valoresPorMes` no hay tooltip: los valores ya están en pantalla
-          (2026-10-31, pedido del usuario). */}
-      {!valoresPorMes && (
-        <Tooltip content={<ChartTooltip currency={currency} series={series} />} />
-      )}
+          (2026-10-31, pedido del usuario). Con `tooltipEnLinea` el `<Tooltip>`
+          sólo captura el mes activo (la info la pintan los chips de abajo) y la
+          línea vertical la dibuja `ChipsEnLinea`. */}
+      {!valoresPorMes &&
+        (tooltipEnLineaActivo ? (
+          <Tooltip
+            content={<CapturaActivaEnLinea onActivo={setSeleccionEnLinea} />}
+            cursor={false}
+          />
+        ) : (
+          <Tooltip
+            content={<ChartTooltip currency={currency} series={series} />}
+          />
+        ))}
       {/* Secundarias que van DEBAJO: en recharts el orden de los hijos es el
           orden de pintado ⇒ la principal (área o línea) queda por encima. Trazo
           fino y sin relleno: la jerarquía la marca el trazo, no el sombreado. */}
@@ -580,6 +636,28 @@ export function EvolutionChart({
           área y de la línea (si van antes, el relleno los tapa). */}
       {valoresPorMes && (
         <DecoracionPorMes data={data} color={color} solo="valores" />
+      )}
+      {/* Tooltip en línea: línea vertical del mes activo + chips arriba/abajo. */}
+      {tooltipEnLineaActivo && (
+        <ChipsEnLinea
+          data={data}
+          series={
+            series ?? [
+              {
+                dataKey: "value",
+                label: etiquetaPrincipal,
+                color,
+                principal: true,
+              },
+            ]
+          }
+          seleccion={seleccionEnLinea}
+          currency={currency}
+          altoEjeX={minimo ? 0 : ALTO_EJE_X}
+          scrollerRef={scrollerRef}
+          conScroll={conScroll}
+          compacto={minimo}
+        />
       )}
     </>
   );
@@ -709,7 +787,7 @@ export function EvolutionChart({
           {/* ── Eje Y FIJO: sólo el eje, del ancho justo de sus rótulos ── */}
           <div className="shrink-0" style={{ width: anchoEjeY }}>
             <ResponsiveContainer width="100%" height={height}>
-              <ComposedChart data={data}>
+              <ComposedChart data={data} margin={margenGrafico}>
                 {/* Reserva el MISMO alto de eje X que el gráfico que scrollea. */}
                 <XAxis
                   dataKey="name"
@@ -774,7 +852,7 @@ export function EvolutionChart({
               }}
             >
               <ResponsiveContainer width="100%" height={height}>
-                <ComposedChart data={data}>
+                <ComposedChart data={data} margin={margenGrafico}>
                   {cuerpo("oculto")}
                 </ComposedChart>
               </ResponsiveContainer>
@@ -783,7 +861,7 @@ export function EvolutionChart({
         </div>
       ) : (
         <ResponsiveContainer width="100%" height={height}>
-          <ComposedChart data={data}>
+          <ComposedChart data={data} margin={margenGrafico}>
             {cuerpo("visible")}
           </ComposedChart>
         </ResponsiveContainer>

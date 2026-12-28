@@ -703,8 +703,13 @@ export function DashboardClient({
           // 📜 Con muchos meses el gráfico scrollea y el eje Y queda fijo
           // (2026-10-09): si no, en el celular los meses se comprimen.
           scrollDesde={MESES_SCROLL}
+          // 🧾 Tooltip en línea (2026-12-27): rótulo arriba y monto abajo de la
+          // línea (una sola serie), igual que el resto de los gráficos.
+          tooltipEnLinea
+          etiquetaPrincipal="Gastos"
           className="!pl-2"
-          anchoEjeY={36}
+          // Eje Y más ancho (56) por los montos de 7+ dígitos (igual que Ingresos).
+          anchoEjeY={56}
           tamanoEjeY={10}
         />
       )}
@@ -772,8 +777,15 @@ export function DashboardClient({
           currency={data.monedaPredeterminadaISO}
           // 📜 Mismo scroll horizontal que el histórico de Gastos.
           scrollDesde={MESES_SCROLL}
+          // 🧾 Tooltip en línea (2026-12-27, pedido del usuario): la info se
+          // reparte en chips arriba y abajo de la línea vertical, centrados en
+          // ella. Reserva espacio arriba/abajo ⇒ el gráfico es un poco más alto.
+          tooltipEnLinea
+          height={340}
           className="!pl-2"
-          anchoEjeY={36}
+          // Eje Y más ancho (56): los montos de Ingresos tienen 7+ dígitos y con
+          // 36 px los rótulos se cortaban por la izquierda ("3400000" → "0000").
+          anchoEjeY={56}
           tamanoEjeY={10}
         />
       )}
@@ -817,8 +829,12 @@ export function DashboardClient({
         // 📜 Con muchos meses el gráfico scrollea y el **eje Y queda fijo**
         // (2026-10-09): el panel ya tiene 15 meses de histórico.
         scrollDesde={MESES_SCROLL}
+        // 🧾 Tooltip en línea (2026-12-27): rótulo arriba y monto abajo de la línea.
+        tooltipEnLinea
+        etiquetaPrincipal="Resultados"
         className="!pl-2"
-        anchoEjeY={36}
+        // Eje Y más ancho (56) por los montos de 7+ dígitos (igual que Ingresos).
+        anchoEjeY={56}
         tamanoEjeY={10}
       />
       </div>

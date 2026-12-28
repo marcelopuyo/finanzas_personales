@@ -13,8 +13,13 @@ interface SparkLineChartProps {
 }
 
 interface TooltipState {
+  /** X del punto activo en coordenadas del `viewBox` (para la línea vertical). */
+  x: number;
+  /** Centro horizontal del punto en pantalla (fixed, para los chips). */
   left: number;
+  /** Borde superior e inferior del sparkline en pantalla (fixed). */
   top: number;
+  bottom: number;
   label?: string;
   value: number;
 }
@@ -34,33 +39,58 @@ export function SparkLineChart({
   const height = 40;
   const padding = 2;
 
+  /** Color de la serie (mismo que el trazo/relleno del sparkline). */
+  const colorSerie = variant === "bar" ? "var(--primary)" : "var(--success)";
+
   const showTooltipAt = (
     e: MouseEvent<SVGElement> | TouchEvent<SVGElement>,
     index: number
   ) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    const svgRect =
+      e.currentTarget.ownerSVGElement?.getBoundingClientRect() ?? rect;
+    const left = rect.left + rect.width / 2;
     setTooltip({
-      left: rect.left + rect.width / 2,
-      top: rect.top,
+      x:
+        svgRect.width > 0
+          ? ((left - svgRect.left) / svgRect.width) * width
+          : 0,
+      left,
+      top: svgRect.top,
+      bottom: svgRect.bottom,
       label: labels?.[index],
       value: data[index],
     });
   };
 
+  /**
+   * Tooltip en línea compacto (2026-12-27, mismo estilo que el resto de los
+   * gráficos): el rótulo (fecha) va en un chip **arriba** del sparkline y el
+   * monto en otro **abajo**, centrados en el punto activo.
+   */
   const tooltipNode = tooltip ? (
-    <div
-      className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full rounded-md border border-border bg-card px-2 py-1 shadow-lg"
-      style={{ left: tooltip.left, top: tooltip.top - 4 }}
-    >
+    <>
       {tooltip.label && (
-        <p className="text-[10px] leading-tight text-subtitle">
+        <div
+          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full rounded-lg border border-border bg-muted px-2 py-0.5 text-[10px] font-medium leading-none text-subtitle shadow-md"
+          style={{ left: tooltip.left, top: tooltip.top - 4 }}
+        >
           {etiquetaFechaTooltip(tooltip.label)}
-        </p>
+        </div>
       )}
-      <p className="text-[11px] leading-tight text-card-foreground">
-        {numberToCurrency(tooltip.value, currency)}
-      </p>
-    </div>
+      <div
+        className="pointer-events-none fixed z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-lg border border-border bg-muted px-2 py-0.5 shadow-md"
+        style={{ left: tooltip.left, top: tooltip.bottom + 4 }}
+      >
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ background: colorSerie }}
+        />
+        <span className="text-[12px] font-semibold leading-none text-card-foreground tabular-nums">
+          {numberToCurrency(tooltip.value, currency)}
+        </span>
+      </div>
+    </>
   ) : null;
 
   // Variante de barras (mini columnas proporcionales con tooltip por barra)
@@ -84,8 +114,10 @@ export function SparkLineChart({
       );
       const barCenterX = padding + index * slot + slot / 2;
       setTooltip({
+        x: barCenterX,
         left: rect.left + (barCenterX / width) * rect.width,
         top: rect.top,
+        bottom: rect.bottom,
         label: labels?.[index],
         value: data[index],
       });
@@ -127,6 +159,19 @@ export function SparkLineChart({
           onTouchEnd={() => setTooltip(null)}
         >
           {bars}
+          {tooltip && (
+            <line
+              x1={tooltip.x}
+              y1={0}
+              x2={tooltip.x}
+              y2={height}
+              stroke="var(--card-foreground)"
+              strokeWidth={1}
+              strokeOpacity={0.9}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          )}
         </svg>
       </>
     );
@@ -193,8 +238,10 @@ export function SparkLineChart({
         ? { x: width / 2, y: linePoints[0].y }
         : linePoints[index];
     setTooltip({
+      x: point.x,
       left: rect.left + (point.x / width) * rect.width,
-      top: rect.top + (point.y / height) * rect.height,
+      top: rect.top,
+      bottom: rect.bottom,
       label: labels?.[index],
       value: data[index],
     });
@@ -240,6 +287,19 @@ export function SparkLineChart({
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
+        {tooltip && (
+          <line
+            x1={tooltip.x}
+            y1={0}
+            x2={tooltip.x}
+            y2={height}
+            stroke="var(--card-foreground)"
+            strokeWidth={1}
+            strokeOpacity={0.9}
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+          />
+        )}
       </svg>
     </>
   );

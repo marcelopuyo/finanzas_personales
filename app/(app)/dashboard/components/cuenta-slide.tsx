@@ -276,7 +276,9 @@ export function CuentaSlide({
           por un rato, una dona); las cuentas, su propia evolución.
           📏 Alto **fijo en px** (no `%` ni `vh`): con `min(128px,16vh)` el 2026-10-03
           el gráfico no se pintó en el celular y la banda quedaba en más de media
-          pantalla. 96px deja la banda cómoda y la serie se lee bien. */}
+          pantalla. 96 px deja la banda cómoda y la serie se lee bien; desde el
+          2026-12-27 el `EvolutionChart` mide 142 px (96 de serie + 22/24 de los
+          chips compactos del tooltip en línea, arriba y abajo). */}
       <div className="mt-3" ref={franjaRef} {...gestosFlick}>
         {!conGrafico ? (
           // ⚠️ El fondo de la banda es `bg-muted` y el skeleton por defecto también
@@ -291,12 +293,17 @@ export function CuentaSlide({
             data={evolucion ?? []}
             color="var(--success)"
             area
-            height={96}
+            // 96 px de serie + 22/24 de los chips arriba/abajo (tooltip en línea
+            // compacto, 2026-12-27): la serie conserva su alto y la banda crece
+            // solo lo que ocupan los chips.
+            height={142}
             currency={monedaISO}
             encabezado={null}
             sinRecuadro
             minimo
             sinScrollLateral
+            tooltipEnLinea
+            etiquetaPrincipal=""
           />
         )}
       </div>

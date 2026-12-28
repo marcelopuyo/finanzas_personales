@@ -998,8 +998,9 @@ export function InicioPanel({ data, historialesIniciales }: InicioPanelProps) {
             círculos de acción, que están a 57,4 px del borde inferior de la banda
             (dots 24 px + rótulo 16,4 px + medio círculo 17 px). Se mide desde abajo
             —y no desde arriba— porque **todo lo que está arriba de las acciones es
-            fijo** (título + monto + gráfico de 96 px); si cambia el alto del gráfico o
-            el `leading` del rótulo de `AccionCirculo`, se re-mide acá. */}
+            fijo** (título + monto + gráfico: 96 px de serie + chips del tooltip en
+            línea, 142 px desde 2026-12-27); si cambia el alto del gráfico o el
+            `leading` del rótulo de `AccionCirculo`, se re-mide acá. */}
         <div
           className="pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden items-end justify-between px-2 pb-[39.4px] lg:flex lg:px-4"
           style={{ top: "calc(var(--app-top) / var(--fp-zoom, 1))" }}

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useState } from "react";
 import {
   Bar,
   BarChart,
@@ -10,11 +11,19 @@ import {
   Tooltip,
   XAxis,
   YAxis,
-  type TooltipContentProps,
+  useOffset,
+  usePlotArea,
+  useXAxisScale,
 } from "recharts";
 import { numberToCurrency } from "@/lib/utils";
 import { fraseContraparte } from "@/lib/prestamos";
 import { useHideTooltipOnTouch } from "./use-hide-tooltip-on-touch";
+import {
+  BloqueEnLinea,
+  CapturaActivaEnLinea,
+  ChipEnLinea,
+  PuntoColor,
+} from "./tooltip-en-linea";
 
 export interface PrestamoSerie {
   /** dataKey de la serie (una por préstamo). */
@@ -48,53 +57,165 @@ interface PrestamosChartProps {
   tooltipPersistenteEnTap?: boolean;
 }
 
+/** Respiro arriba (chip con la contraparte) y alto de cada fila del chip de abajo. */
+const RESERVA_PRESTAMOS_ARRIBA = 40;
+/** Alto que ocupa cada préstamo en el chip de abajo (detalle + monto/dirección). */
+const ALTO_FILA_PRESTAMO = 29;
+/** Máximo de préstamos listados en el chip de abajo (el resto va como "+N más"). */
+const MAX_FILAS_PRESTAMO = 4;
+
 /**
- * Tooltip del gráfico de préstamos: por cada segmento (préstamo) activo muestra
- * el campo `detalle` de la base, su **saldo pendiente** en valor absoluto (en la
- * moneda del préstamo) y la dirección (*te debe* / *le debés*).
+ * Tooltip **en línea** del gráfico de préstamos (2026-12-27, mismo estilo que
+ * el Histórico de Ingresos): línea vertical sobre la columna de la contraparte
+ * activa y chips centrados sobre ella — arriba la contraparte, abajo cada
+ * préstamo activo con su saldo (en valor absoluto, en la moneda del préstamo) y
+ * la dirección (*te debe* / *le debés*).
+ *
+ * La geometría sale de los hooks públicos de recharts 3 (`usePlotArea`,
+ * `useXAxisScale` y `useOffset`); la X es una escala de bandas ⇒ el centro de la
+ * columna es `scale(nombre) + bandwidth / 2`.
  */
-function PrestamosTooltip({
-  active,
-  payload,
-  label,
+function ChipsPrestamo({
+  data,
   series,
-}: Partial<TooltipContentProps<number, string>> & { series: PrestamoSerie[] }) {
-  if (!active || !payload?.length) return null;
-  const seriePorKey = new Map(series.map((s) => [s.key, s]));
-  const items = payload
-    .filter((p) => Number(p.value) !== 0)
-    .map((p) => {
-      const s = seriePorKey.get(String(p.dataKey));
-      return {
-        detalle: s?.detalle ?? String(p.name ?? p.dataKey ?? ""),
-        // Los obtenidos vienen NEGATIVOS (barras hacia abajo): se muestran en
-        // valor absoluto + la dirección en palabras.
-        monto: Math.abs(Number(p.value) || 0),
-        currency: s?.currency ?? "ARS",
-        frase: fraseContraparte(s?.sentido ?? "otorgado"),
-      };
-    });
-  if (!items.length) return null;
+  seleccion,
+  reservaAbajo,
+}: {
+  data: Record<string, string | number>[];
+  series: PrestamoSerie[];
+  /** Contraparte activa por hover/tap; `null` ⇒ la primera de la serie. */
+  seleccion: string | null;
+  reservaAbajo: number;
+}) {
+  const plot = usePlotArea();
+  const xScale = useXAxisScale();
+  const offset = useOffset();
+  if (!plot || !xScale || !offset || !data.length) return null;
+
+  const nombre =
+    seleccion && data.some((d) => String(d.name) === seleccion)
+      ? seleccion
+      : String(data[0].name);
+  const fila = data.find((d) => String(d.name) === nombre) ?? data[0];
+
+  // La X es una escala de bandas: `position: "middle"` devuelve el centro de la
+  // columna de la contraparte (con escala de puntos el segundo argumento se ignora).
+  const x = xScale(nombre, { position: "middle" });
+  if (x === undefined || !Number.isFinite(x)) return null;
+
+  const items = series
+    .map((s) => ({ ...s, monto: Math.abs(Number(fila[s.key]) || 0) }))
+    .filter((it) => it.monto > 0);
+  const visibles = items.slice(0, MAX_FILAS_PRESTAMO);
+  const restantes = items.length - visibles.length;
+
+  // Todo el ancho del chart (incluye los ejes Y): los chips pueden ser más
+  // anchos que el área de dibujo sin quedar recortados por el foreignObject.
+  const anchoChart = plot.x + plot.width + offset.right;
+  const yEje = plot.y + plot.height;
+  const altoEjeX = Math.max(0, offset.bottom - reservaAbajo);
+
   return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2 shadow-lg">
-      <p className="text-[12px] font-medium text-subtitle">{label}</p>
-      <div className="mt-1 space-y-0.5">
-        {items.map((it, i) => (
-          <div
-            key={i}
-            className="flex items-center justify-between gap-4 text-[12px]"
+    <>
+      <line
+        x1={x}
+        y1={plot.y}
+        x2={x}
+        y2={yEje}
+        stroke="var(--card-foreground)"
+        strokeWidth={1}
+        strokeOpacity={0.9}
+        pointerEvents="none"
+      />
+
+      <foreignObject
+        x={0}
+        y={0}
+        width={anchoChart}
+        height={plot.y}
+        pointerEvents="none"
+      >
+        <div className="relative h-full w-full">
+          <BloqueEnLinea
+            x={x}
+            plotX={0}
+            plotW={anchoChart}
+            limiteIzq={0}
+            limiteDer={anchoChart}
+            anclaje="abajo"
           >
-            <span className="text-card-foreground">{it.detalle}</span>
-            <span className="text-right">
-              <span className="font-medium text-card-foreground">
-                {numberToCurrency(it.monto, it.currency)}
+            <ChipEnLinea>
+              <span className="max-w-[200px] truncate text-[11px] font-medium leading-none text-subtitle">
+                {nombre}
               </span>
-              <span className="text-subtitle"> · {it.frase}</span>
-            </span>
+            </ChipEnLinea>
+          </BloqueEnLinea>
+        </div>
+      </foreignObject>
+
+      {items.length > 0 && (
+        <foreignObject
+          x={0}
+          y={yEje + altoEjeX}
+          width={anchoChart}
+          height={reservaAbajo}
+          pointerEvents="none"
+        >
+          <div className="relative h-full w-full">
+            <BloqueEnLinea
+              x={x}
+              plotX={0}
+              plotW={anchoChart}
+              limiteIzq={0}
+              limiteDer={anchoChart}
+              anclaje="arriba"
+            >
+              <ChipEnLinea className="items-start">
+                <div className="flex flex-col items-start gap-1 leading-none">
+                  {visibles.map((it) => {
+                    const color =
+                      it.sentido === "obtenido"
+                        ? "var(--danger)"
+                        : "var(--success)";
+                    return (
+                      <div
+                        key={it.key}
+                        className="flex items-start gap-1.5 whitespace-nowrap"
+                      >
+                        <span className="mt-0.5">
+                          <PuntoColor color={color} />
+                        </span>
+                        <div className="flex flex-col items-start leading-none">
+                          <span className="max-w-[120px] truncate text-[10px] font-medium text-subtitle">
+                            {it.detalle}
+                          </span>
+                          <span className="mt-0.5 flex items-center gap-1 whitespace-nowrap">
+                            <span
+                              className="text-[13px] font-semibold tabular-nums"
+                              style={{ color }}
+                            >
+                              {numberToCurrency(it.monto, it.currency)}
+                            </span>
+                            <span className="text-[10px] text-subtitle">
+                              · {fraseContraparte(it.sentido)}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {restantes > 0 && (
+                    <span className="pl-3 text-[10px] font-medium text-subtitle">
+                      +{restantes} préstamo{restantes === 1 ? "" : "s"} más
+                    </span>
+                  )}
+                </div>
+              </ChipEnLinea>
+            </BloqueEnLinea>
           </div>
-        ))}
-      </div>
-    </div>
+        </foreignObject>
+      )}
+    </>
   );
 }
 
@@ -109,6 +230,11 @@ function PrestamosTooltip({
  * (obtenidos) — con una línea de cero en el medio. Cada moneda tiene su PROPIO
  * eje Y con **dominio simétrico** (`[-max, max]`), así el cero queda siempre en
  * el medio y las dos zonas se leen igual en todas las monedas.
+ *
+ * 🧾 Tooltip **en línea** (2026-12-27): línea vertical sobre la columna activa
+ * y chips arriba/abajo (ver `ChipsPrestamo`). Por defecto queda activa la
+ * **primera** contraparte; el hover/tap mueve la línea. El espacio de los chips
+ * se suma al `height` de la serie (esa prop es el alto del área de dibujo).
  */
 export function PrestamosChart({
   title,
@@ -124,6 +250,18 @@ export function PrestamosChart({
   const touchReset = useHideTooltipOnTouch({
     mantenerTooltipEnTap: tooltipPersistenteEnTap,
   });
+  /** Contraparte activa por hover/tap (`null` ⇒ la primera del gráfico). */
+  const [seleccion, setSeleccion] = useState<string | null>(null);
+  /**
+   * Espacio reservado abajo para el chip de préstamos: depende de la CANTIDAD
+   * de series (estático, no de la contraparte activa) para que las barras no
+   * se muevan al mover el hover; admite hasta `MAX_FILAS_PRESTAMO` + "+N más".
+   */
+  const filasReserva =
+    Math.min(series.length, MAX_FILAS_PRESTAMO) +
+    (series.length > MAX_FILAS_PRESTAMO ? 1 : 0);
+  const reservaAbajo =
+    16 + ALTO_FILA_PRESTAMO * Math.max(1, filasReserva);
   const header =
     encabezado !== undefined ? (
       encabezado
@@ -208,8 +346,23 @@ export function PrestamosChart({
       className={`rounded-lg border border-border bg-card p-5 ${className}`}
     >
       {header}
-      <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={data} barGap={2} barCategoryGap="25%">
+      {/* El alto de la serie no cambia: los márgenes del tooltip en línea se
+          suman al contenedor (el panel crece solo lo que ocupan los chips). */}
+      <ResponsiveContainer
+        width="100%"
+        height={height + RESERVA_PRESTAMOS_ARRIBA + reservaAbajo}
+      >
+        <BarChart
+          data={data}
+          barGap={2}
+          barCategoryGap="25%"
+          margin={{
+            top: RESERVA_PRESTAMOS_ARRIBA,
+            right: 5,
+            bottom: reservaAbajo,
+            left: 5,
+          }}
+        >
           <CartesianGrid
             strokeDasharray="3 3"
             vertical={false}
@@ -260,7 +413,7 @@ export function PrestamosChart({
           />
           <Tooltip
             cursor={false}
-            content={<PrestamosTooltip series={series} />}
+            content={<CapturaActivaEnLinea onActivo={setSeleccion} />}
           />
           {series.map((s) => (
             <Bar
@@ -278,6 +431,13 @@ export function PrestamosChart({
               isAnimationActive={false}
             />
           ))}
+          {/* Tooltip en línea: línea vertical en la columna + chips arriba/abajo. */}
+          <ChipsPrestamo
+            data={data}
+            series={series}
+            seleccion={seleccion}
+            reservaAbajo={reservaAbajo}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>
