@@ -1,7 +1,10 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
+import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
+import { BotonExportarPdf } from "@/components/ui/boton-exportar-pdf";
+import { exportarTablaPdf } from "@/lib/exportar-pdf";
 import { cn, numberToCurrency } from "@/lib/utils";
 import type { AporteCuenta } from "../aportes-balance";
 
@@ -37,6 +40,37 @@ export function AporteCuentasLista({
   const monto = (c: AporteCuenta) =>
     numberToCurrency(c.saldoCuenta, c.monedaISO ?? currency);
   const aporte = (p: number) => `${p.toFixed(1).replace(/\.0$/, "")} %`;
+
+  const exportarPdf = () => {
+    if (data.length === 0) {
+      toast.error("No hay datos para exportar");
+      return;
+    }
+    try {
+      exportarTablaPdf({
+        titulo: "Saldos",
+        columnas: [
+          { header: "Cuenta" },
+          { header: "Saldo", align: "right" },
+          { header: "Aporte", align: "right" },
+        ],
+        filas: data.map((c) => [
+          c.name,
+          monto(c),
+          c.aportaAlBalance ? aporte(c.percent) : "No aporta",
+        ]),
+        nombreArchivo: "saldos.pdf",
+      });
+    } catch (error) {
+      console.error("No se pudo exportar los saldos", error);
+      toast.error("No se pudo exportar a PDF");
+    }
+  };
+
+  const titulo = (
+    <h2 className="text-[15.5px] text-header">Saldos</h2>
+  );
+  const botonExportar = <BotonExportarPdf onClick={exportarPdf} />;
 
   const columns: ColumnDef<AporteCuenta>[] = [
     {
@@ -110,8 +144,9 @@ export function AporteCuentasLista({
           {/* ── MOBILE (<sm): mismas filas que los movimientos ── */}
           <div className="sm:hidden">
             <div className="overflow-hidden rounded-lg border border-border bg-card">
-              <div className="border-b border-border px-3 py-2.5">
-                <h2 className="text-[15.5px] text-header">Saldos</h2>
+              <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+                {titulo}
+                {botonExportar}
               </div>
               <ul>
                 {data.map((c) => {
@@ -170,6 +205,10 @@ export function AporteCuentasLista({
           {/* ── Desde sm (640px): la tabla ── */}
           <div className="hidden sm:block">
             <div className="rounded-lg border border-border bg-card p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                {titulo}
+                {botonExportar}
+              </div>
               <DataTable
                 columns={columns}
                 data={data}

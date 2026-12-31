@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Modal } from "@/components/ui/modal";
 import { DataTable } from "@/components/ui/data-table";
 import { NavSpinner, usePendingNav } from "@/components/ui/nav-progress";
+import { BotonExportarPdf } from "@/components/ui/boton-exportar-pdf";
 import {
   SwipeRowActions,
   type SwipeRowAction,
@@ -14,6 +15,7 @@ import {
 import { getGastosPaginaAction } from "@/backend/src/actions/gastos-pagina";
 import { eliminarGasto } from "@/backend/src/actions/gastos";
 import type { GastoOut, GastosPagina } from "@/backend/src/queries/gastos";
+import { exportarTablaPdf } from "@/lib/exportar-pdf";
 import { cn, dateTimeToString, numberToCurrency } from "@/lib/utils";
 import { invalidarHistoriales } from "@/lib/historial-cuentas";
 import { useTap } from "@/lib/tap";
@@ -22,6 +24,8 @@ import { GastoRow } from "./gasto-row";
 
 /** Filas por tanda del scroll infinito (el backend acota el valor a 1..100). */
 const PAGE = 20;
+/** Filas por pedido al exportar a PDF (el backend acota `limit` a 1..100). */
+const EXPORT_PAGE = 100;
 /** Margen con el que se dispara la carga anticipada del scroll infinito (px). */
 const PRELOAD_PX = 240;
 /** Retardo de la búsqueda (se cancela si el usuario sigue escribiendo). */
@@ -93,6 +97,8 @@ export function GastosClient({
   /** Gasto cuyos detalles se están mostrando. */
   const [detalle, setDetalle] = useState<GastoOut | null>(null);
   const [eliminando, setEliminando] = useState(false);
+  /** ¿Se está preparando el PDF (pide las páginas que falten)? */
+  const [exportando, setExportando] = useState(false);
   /** Centinela del scroll infinito (mobile). */
   const centinelaRef = useRef<HTMLDivElement | null>(null);
   /**
@@ -229,6 +235,75 @@ export function GastosClient({
     }
   };
 
+  /**
+   * Exporta a PDF el listado COMPLETO que cumple la búsqueda y los filtros
+   * vigentes (no solo las tandas ya cargadas): el listado es paginado por el
+   * server, así que primero se piden las páginas que falten.
+   */
+  const handleExportPdf = async () => {
+    if (exportando) return;
+    setExportando(true);
+    try {
+      const todos: GastoOut[] = [];
+      let offset = 0;
+      let hayMas = true;
+      while (hayMas) {
+        const pagina = await getGastosPaginaAction(
+          offset,
+          EXPORT_PAGE,
+          aplicada,
+          filtros
+        );
+        todos.push(...pagina.rows);
+        offset += pagina.rows.length;
+        hayMas = pagina.hayMas && pagina.rows.length > 0;
+        if (todos.length >= pagina.total) break;
+      }
+      if (todos.length === 0) {
+        toast.error("No hay gastos para exportar");
+        return;
+      }
+
+      const info: { label: string; value: string }[] = [
+        { label: "Cantidad", value: `${todos.length} gastos` },
+      ];
+      if (aplicada) info.push({ label: "Búsqueda", value: aplicada });
+      if (filtros?.categorias?.length) {
+        info.push({ label: "Categorías", value: filtros.categorias.join(", ") });
+      }
+      if (filtros?.cuentas?.length) {
+        info.push({ label: "Cuentas", value: filtros.cuentas.join(", ") });
+      }
+
+      const total = todos.reduce((sum, g) => sum + Number(g.monto ?? 0), 0);
+      exportarTablaPdf({
+        titulo: "Gastos",
+        info,
+        columnas: [
+          { header: "Pago" },
+          { header: "Descripción" },
+          { header: "Categoría" },
+          { header: "Cuenta" },
+          { header: "Importe", align: "right" },
+        ],
+        filas: todos.map((g) => [
+          g.fechaPago ? dateTimeToString(g.fechaPago) : "—",
+          g.descripcion || "-",
+          g.categoria?.nombre || "Sin categoría",
+          g.cuenta || "—",
+          numberToCurrency(Number(g.monto ?? 0), monedaISO),
+        ]),
+        filaTotal: ["Total", "", "", "", numberToCurrency(total, monedaISO)],
+        nombreArchivo: "gastos.pdf",
+      });
+    } catch (error) {
+      console.error("No se pudo exportar los gastos", error);
+      toast.error("No se pudo exportar a PDF");
+    } finally {
+      setExportando(false);
+    }
+  };
+
   /** Acciones del swipe de una fila mobile: solo Eliminar, como el resto de la app. */
   const accionesFila = (rowId: string): SwipeRowAction[] | null => {
     const gasto = rows.find((g) => g.id === rowId);
@@ -338,6 +413,17 @@ export function GastosClient({
     </div>
   );
 
+  /** En el panel embebido, la búsqueda comparte fila con el botón de exportar. */
+  const campoBusquedaConExportar = (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1">{campoBusqueda}</div>
+      <BotonExportarPdf
+        onClick={() => void handleExportPdf()}
+        cargando={exportando}
+      />
+    </div>
+  );
+
   /** Contador de filas del listado (cuántas de cuántas). */
   const contadorGastos = (
     <p className="mb-2 mt-3 text-[12px] text-subtitle">
@@ -410,7 +496,7 @@ export function GastosClient({
               <div className="overflow-hidden rounded-lg border border-border bg-card">
                 {embebido && (
                   <div className="px-3 pt-3">
-                    {campoBusqueda}
+                    {campoBusquedaConExportar}
                     {contadorGastos}
                   </div>
                 )}
@@ -440,7 +526,7 @@ export function GastosClient({
           {/* ── Desde sm (640px): la tabla ── */}
           <div className="hidden sm:block">
             <div className="rounded-lg border border-border bg-card p-4">
-              {embebido && campoBusqueda}
+              {embebido && campoBusquedaConExportar}
               {embebido && contadorGastos}
               <DataTable
                 columns={columns}
