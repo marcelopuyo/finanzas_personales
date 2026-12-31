@@ -52,6 +52,20 @@ function isoFecha(v: Date | string): string {
     : String(v).slice(0, 10);
 }
 
+/**
+ * Orden cronológico de los ítems de un período: fecha más antigua arriba y,
+ * a igual fecha, hora de inicio (las tareas sin hora van al final).
+ */
+function compararCronologico<
+  T extends { fecha: string; hora?: number | null },
+>(a: T, b: T): number {
+  if (a.fecha !== b.fecha) return a.fecha < b.fecha ? -1 : 1;
+  return (
+    (a.hora ?? Number.POSITIVE_INFINITY) -
+    (b.hora ?? Number.POSITIVE_INFINITY)
+  );
+}
+
 /** Rango de fechas de un grupo pendiente: "20-09" o "24-09 → 26-09". */
 function rangoPendiente(fechas: string[]): string {
   const ordenadas = [...fechas].sort();
@@ -136,6 +150,9 @@ function detalleItem(i: ItemPendienteOut): string {
  * - **Los pendientes van SIEMPRE ARRIBA** (pedido del usuario 2026-09-26),
  *   ordenados por la fecha de su ítem más reciente; debajo, las cobradas en el
  *   orden que devuelve el server (fecha de cobro DESC). No se mezclan.
+ * - **Ítems de un período** (jornadas/tareas): se muestran cronológicamente
+ *   —la fecha más antigua arriba— en las tres pestañas (En curso, Por cobrar y
+ *   Cobrados).
  * - **Scroll infinito** (2026-09-26): la primera tanda de cobradas llega del
  *   server y las siguientes se piden al scrollear (IntersectionObserver sobre un
  *   centinela, mismo patrón que `/cuentas/[id]`), con un botón "Cargar más" de
@@ -420,21 +437,28 @@ export function PeriodosGrid({
       partes.push({ items: r.sinPeriodo, orden: 2 });
     }
     for (const p of partes) {
-      const fechas = p.items.map((i) => i.fecha).sort();
-      const horas = totalHoras(p.items);
+      // El desglose (y el PDF) muestran las jornadas de la más antigua a la más
+      // reciente; la fecha más nueva sigue ordenando a los pendientes entre sí.
+      const lista = [...p.items].sort((a, b) =>
+        compararCronologico(
+          { fecha: a.fecha, hora: a.horaDesde },
+          { fecha: b.fecha, hora: b.horaDesde }
+        )
+      );
+      const fechas = lista.map((i) => i.fecha);
+      const horas = totalHoras(lista);
       filasPendientes.push({
         tipo: "pendiente",
         key: `p:${r.trabajo}:${p.orden}`,
         titulo: r.trabajo,
         fecha: p.fecha,
         orden: p.orden,
-        subtitulo: `${conteo(p.items)} · ${rangoPendiente(fechas)}${
+        subtitulo: `${conteo(lista)} · ${rangoPendiente(fechas)}${
           horas > 0 ? ` · ${etiquetaHoras(horas)}` : ""
         }`,
-        monto: p.items.reduce((acc, i) => acc + (i.monto || 0), 0),
-        // La fecha más reciente del grupo ordena a los pendientes entre sí.
+        monto: lista.reduce((acc, i) => acc + (i.monto || 0), 0),
         refFecha: fechas[fechas.length - 1],
-        lista: p.items,
+        lista,
       });
     }
   }
@@ -528,10 +552,11 @@ export function PeriodosGrid({
           : fila.fecha?.tipo === "enCurso"
             ? "En curso"
             : "Por cobrar";
-      const items =
+      const items = (
         fila.tipo === "pendiente"
           ? fila.lista.map((item) => ({
               fecha: item.fecha,
+              hora: item.horaDesde,
               detalle: detalleItem(item),
               monto: item.monto,
               propina: item.montoPropina,
@@ -539,17 +564,20 @@ export function PeriodosGrid({
           : [
               ...fila.liquidacion.jornadas.map((jornada) => ({
                 fecha: isoFecha(jornada.fechaJornada),
+                hora: jornada.horaDesde as number | null,
                 detalle: `${decimalToTime(jornada.horaDesde)} a ${decimalToTime(jornada.horaHasta)}`,
                 monto: jornada.montoJornada ?? 0,
                 propina: jornada.montoPropina ?? 0,
               })),
               ...fila.liquidacion.tareas.map((tarea) => ({
                 fecha: isoFecha(tarea.fechaTarea),
+                hora: null as number | null,
                 detalle: `${tarea.descripcion?.trim() || "Tarea"}${tarea.horasTarea ? ` · ${tarea.horasTarea} h` : ""}`,
                 monto: tarea.montoTarea ?? 0,
                 propina: 0,
               })),
-            ].sort((a, b) => a.fecha.localeCompare(b.fecha));
+            ]
+      ).sort(compararCronologico);
       const filasExport = items.length
         ? items.map((item) => [
             diaMes(item.fecha),
@@ -791,6 +819,8 @@ export function PeriodosGrid({
                         const items = [
                           ...f.liquidacion.jornadas.map((j) => ({
                             id: `j-${j.id}`,
+                            fecha: isoFecha(j.fechaJornada),
+                            hora: j.horaDesde as number | null,
                             detalle: `${diaMes(j.fechaJornada)} · ${decimalToTime(
                               j.horaDesde
                             )} a ${decimalToTime(j.horaHasta)}`,
@@ -799,13 +829,15 @@ export function PeriodosGrid({
                           })),
                           ...f.liquidacion.tareas.map((t) => ({
                             id: `t-${t.id}`,
+                            fecha: isoFecha(t.fechaTarea),
+                            hora: null as number | null,
                             detalle: `${diaMes(t.fechaTarea)} · ${
                               t.descripcion?.trim() || "Tarea"
                             }${t.horasTarea ? ` · ${t.horasTarea} h` : ""}`,
                             monto: t.montoTarea ?? 0,
                             propina: 0,
                           })),
-                        ];
+                        ].sort(compararCronologico);
                         if (items.length === 0) {
                           return (
                             <p className="py-1.5 text-[11.5px] leading-4 text-subtitle">
